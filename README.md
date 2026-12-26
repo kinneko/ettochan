@@ -70,6 +70,8 @@ tools/push-models.sh --haas-download <host>
 - `--haas-download` は、Haas-ja-v1.5 を AX630C 用に変換したファイル(639 MB)を、このリポジトリのリリースから取得します。自分で変換する手順は [tools/haas-npu](tools/haas-npu/README.md) にあります。
 - chibi-tts と LexiBit-Yomi のモデルは、ビルド時に取得されてイメージに入ります。
 
+すべて送ったら、本体を再起動してください。次からは起動するだけで対話が始まります。
+
 入っているかどうかは、本体で `jarvis-models status` を実行すると分かります。
 
 ## 使い方と設定
