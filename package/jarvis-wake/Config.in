@@ -1,6 +1,7 @@
 config BR2_PACKAGE_JARVIS_WAKE
 	bool "jarvis-wake"
 	depends on BR2_PACKAGE_JARVIS_ONNXRUNTIME
+	select BR2_PACKAGE_JARVIS_WAKE_MODELS
 	help
 	  Wake word detection for jarvis-talk (--wake) on the CPU:
 	  a small scoring library (on ONNX Runtime) and the wake word

@@ -1,9 +1,10 @@
 jarvis-wake: wake word detection for jarvis-talk
 
 jarvis_wake.c                            MIT (br2-jarvis)
-wake/featurizers/wakehubert-tiny-*.onnx  TigreGotico wakehubert-tiny, revision 343b26e, Apache-2.0, unchanged
-                                         https://huggingface.co/TigreGotico/wakehubert-tiny
 wake/ettochan/head.onnx                  trained for br2-jarvis (head shape of wakeforge), Apache-2.0
+
+It works on the features of wakehubert-tiny by TigreGotico (https://huggingface.co/TigreGotico/wakehubert-tiny,
+Apache-2.0), which the package jarvis-wake-models downloads and installs unchanged.
 
 The text of the Apache License 2.0 is in LICENSE-APACHE-2.0.
 

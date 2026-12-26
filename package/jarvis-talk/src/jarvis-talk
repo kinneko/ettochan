@@ -7,7 +7,8 @@
 It listens all the time. When someone has finished speaking, it answers, and it does not hear anything while it thinks
 and speaks (there is no echo canceller, so it cannot be interrupted). Audio is kept in memory only.
   --wake       wait for a wake word: nothing is recognised before it. "エットちゃん、明日は…" in one go, or the word alone,
-               then the question after はい。 For 10 s after an answer it is not needed. The word is a pack: a folder with
+               then the question after はい。 For 10 s after an answer it is not needed; then 対話を終わります。 is said and
+               it is needed again. The word is a pack: a folder with
                manifest.json and head.onnx in /opt/jarvis/wake (added later) or /usr/share/jarvis/wake; give its
                phrase or folder name
   --name       answer only to what contains one of these names, and for 10 s after an answer to anything
@@ -57,7 +58,7 @@ LOCK = "/run/jarvis/say.lock"     # held by whoever speaks (jarvis-say too)
 WAKE_DIRS = ("/opt/jarvis/wake", "/usr/share/jarvis/wake")
 WAKE_HOP, WAKE_KEEP = 10, 125     # frames between scores; frames before a hit that belong to the turn
 OPEN_AFTER, OPEN_CALLED = 10, 8   # seconds without the wake word after an answer / after the word alone
-CALLED = "はい。"
+CALLED, CLOSED = "はい。", "対話を終わります。"
 CHIME_LEVEL, POP_LEVEL = 0.07, 0.8    # of full scale; the speaker gives little of notes as low as the pop
 POP_HZ, POP_GAPS = 260, (0.5, 0.5, 1.5)   # seconds of silence after each of the three pops
 LEDS = {"wait": "0 6 0", "listen": "0 40 0", "hear": "50 50 50", "think": "0 0 80", "speak": "50 0 50"}
@@ -256,8 +257,8 @@ class WakeWord:
 class Microphone:
     """Turns of speech from a stream of frames. With a wake word, only those that hold it or start while open."""
 
-    def __init__(self, feed=None, wake=None, sounds=None):
-        self.sounds = sounds
+    def __init__(self, feed=None, wake=None, sounds=None, goodbye=None):
+        self.sounds, self.goodbye = sounds, goodbye
         self.wake, self.open_until, self.called, self.after = wake, 0 if wake else float("inf"), False, 0
         self.feed, self.frames, self.level = feed, queue.Queue(), collections.deque([START_MIN / START] * 25, 150)
         self.tail = bytes(COMB)
@@ -334,7 +335,8 @@ class Microphone:
             if heard is None and idle == "listen" and time.monotonic() >= self.open_until:
                 idle = "wait"
                 led(idle)
-                threading.Thread(target=self.sounds.cue, args=(self.sounds.closed,), daemon=True).start()
+                log("closed")
+                threading.Thread(target=self.sounds.close, args=(self.goodbye,), daemon=True).start()
             if wake:
                 wake.feed(b, v > max(START_MIN, START * floor))
                 if wake.take_hit():
@@ -430,11 +432,16 @@ class Sounds:
         if self.on:
             play_alone(clip)
 
+    def close(self, words):
+        """The end of a dialogue: its chime, then the words."""
+        play_alone(*[self.closed] * self.on, words)
 
-def play_alone(clip):
+
+def play_alone(*clips):
     with open(LOCK, "a") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
-        subprocess.run(["aplay", "-q", "-"], input=clip)
+        for clip in clips:
+            subprocess.run(["aplay", "-q", "-"], input=clip)
 
 
 def speak(parts, voice, ended, quiet, filler, sounds):
@@ -525,9 +532,9 @@ def main():
     voice, history, last = voice_name(), [], 0
     filler = None if a.no_filler else make_filler(voice)
     wake = WakeWord(a.wake) if a.wake else None
-    yes = synthesise(CALLED, voice) if wake else None
+    yes, goodbye = (synthesise(t, voice) for t in (CALLED, CLOSED)) if wake else (None, None)
     sounds = Sounds(not a.no_sounds)
-    mic = Microphone(a.feed, wake, sounds)
+    mic = Microphone(a.feed, wake, sounds, goodbye)
     log("listening" + (f" for {wake.phrase if wake else a.name}" if wake or names else ""))
     try:
         while True:

@@ -1,0 +1,7 @@
+config BR2_PACKAGE_JARVIS_WAKE_MODELS
+	bool "jarvis-wake-models"
+	help
+	  wakehubert-tiny, the speech features that the wake words of
+	  jarvis-wake are detected from. Downloaded from Hugging Face.
+
+	  https://huggingface.co/TigreGotico/wakehubert-tiny

@@ -63,11 +63,11 @@ tools/build.sh jarvis-talk-rebuild
 ```sh
 tools/push-axera-ko.sh <host>
 tools/push-models.sh --tinyswallow-download <host>
-tools/push-models.sh --haas <dir> <host>
+tools/push-models.sh --haas-download <host>
 ```
 
 - `push-axera-ko.sh` は、M5Stack の配布物から AXERA のカーネルモジュールを取り出して入れます。
-- `--haas` に渡すのは、Haas-ja-v1.5 を AX630C 用に変換したファイルです。**変換済みのファイルはまだ公開していません。** これがないと音声認識と対話は動きません。必要なファイルの一覧は `package/jarvis-models/src/models.sha256` にあります。
+- `--haas-download` は、Haas-ja-v1.5 を AX630C 用に変換したファイル(639 MB)を、このリポジトリのリリースから取得します。自分で変換する手順は [tools/haas-npu](tools/haas-npu/README.md) にあります。
 - chibi-tts と LexiBit-Yomi のモデルは、ビルド時に取得されてイメージに入ります。
 
 入っているかどうかは、本体で `jarvis-models status` を実行すると分かります。
@@ -75,7 +75,7 @@ tools/push-models.sh --haas <dir> <host>
 ## 使い方と設定
 
 - 「エットちゃん」と呼び、続けて話します。呼びかけだけなら「はい。」と返事をします。
-- 答えのあと 10 秒間は、呼びかけなしで続けて話せます。
+- 答えのあと 10 秒間は、呼びかけなしで続けて話せます。何も話さなければ「対話を終わります。」と言って終わり、次はまた呼びかけが必要です。
 - 設定は `/etc/default/jarvis-talk`(呼びかけなど)と `/etc/default/jarvis-voice`(声)にあります。変えたら `systemctl restart jarvis-talk` を実行します。
 - 自動起動を止めるには `systemctl disable --now jarvis-talk` を実行します。
 - 別の呼びかけは、`manifest.json` と `head.onnx` を入れたフォルダーを `/opt/jarvis/wake` に置いて追加します。

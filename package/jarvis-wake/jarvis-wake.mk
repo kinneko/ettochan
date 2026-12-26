@@ -7,10 +7,10 @@
 JARVIS_WAKE_VERSION = br2-jarvis
 JARVIS_WAKE_SITE = $(BR2_EXTERNAL_JARVIS_PATH)/package/jarvis-wake/src
 JARVIS_WAKE_SITE_METHOD = local
-JARVIS_WAKE_LICENSE = MIT (scoring library), Apache-2.0 (models)
+JARVIS_WAKE_LICENSE = MIT (scoring library), Apache-2.0 (wake word)
 JARVIS_WAKE_LICENSE_FILES = LICENSE LICENSE-APACHE-2.0 NOTICE
 
-JARVIS_WAKE_DEPENDENCIES = jarvis-onnxruntime
+JARVIS_WAKE_DEPENDENCIES = jarvis-onnxruntime jarvis-wake-models
 
 define JARVIS_WAKE_BUILD_CMDS
 	$(TARGET_CC) $(TARGET_CFLAGS) -Wall -fPIC -shared -I$(STAGING_DIR)/usr/include/onnxruntime \

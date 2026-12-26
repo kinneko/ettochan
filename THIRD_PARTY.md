@@ -7,12 +7,11 @@
 
 - このプロジェクト(ソース中の名前は br2-jarvis)のコード: MIT(`LICENSE`)
 - `package/jarvis-haas/src`: Apache-2.0。一部は [Haas-ASR](https://github.com/third-intelligence/Haas-ASR)(Apache-2.0)に基づく
-- `package/jarvis-haas/src/httplib.h`: [cpp-httplib](https://github.com/yhirose/cpp-httplib) 0.15.3、MIT
 - `package/jarvis-chibi/src`: Apache-2.0。一部は [chibindroid](https://github.com/kinneko/chibindroid)(Apache-2.0)、[LexiBit-Yomi](https://github.com/sizumita/lexibit-yomi)(Apache-2.0)、[Jarvis](https://github.com/judejulius/jarvis)(MIT)に基づく
 - `package/jarvis-chibi/*.patch`: 変更先と同じ Apache-2.0
 - `linux/patches/*.patch`: 変更先と同じ GPL-2.0
 - `configs/jarvis_module_llm_defconfig`: M5Stack の設定(MIT、Copyright (c) 2024 M5Stack Technology CO LTD)に基づく
-- 呼びかけの特徴量モデル: [wakehubert-tiny](https://huggingface.co/TigreGotico/wakehubert-tiny)、Apache-2.0
+- `tools/haas-npu`: Apache-2.0。書き出しの処理は Haas-ASR(Apache-2.0)に基づく
 - 「エットちゃん」の判定モデル: Apache-2.0。学習素材は `package/jarvis-wake/src/NOTICE` を参照
 - 起動音: 計算で作った音。MIT
 
@@ -25,7 +24,7 @@
 - [Linux 4.19.125 と AXERA の変更](https://github.com/dianjixz/module_LLM_linux): GPL-2.0
 - [U-Boot 2020.04 と AXERA の変更](https://github.com/dianjixz/module_LLM_uboot): GPL-2.0 以降
 - [AX620E BSP SDK](https://github.com/AXERA-TECH/ax620e_bsp_sdk) の NPU ライブラリ: BSD-3-Clause
-- [StackFlow](https://github.com/m5stack/StackFlow) の LLM 実行部: MIT
+- [StackFlow](https://github.com/m5stack/StackFlow) の LLM 実行部: MIT。中にある [cpp-httplib](https://github.com/yhirose/cpp-httplib)(MIT)を `jarvis-haas` でも使う
 - [chibi-runtime](https://github.com/simulacra-inc/chibi-runtime) と LexiBit-Yomi の実行部: Apache-2.0
 - [ONNX Runtime](https://github.com/microsoft/onnxruntime) 1.28.0: MIT
 - Rust 1.95.0 と crate: MIT または Apache-2.0、Unicode-3.0
@@ -33,9 +32,10 @@
 
 ## モデル
 
+- 呼びかけの特徴量 [wakehubert-tiny](https://huggingface.co/TigreGotico/wakehubert-tiny): Apache-2.0。ビルド時に取得し、イメージに入る
 - [chibi-tts](https://huggingface.co/simulacra-inc/chibi-tts)、[chibi-yomi](https://huggingface.co/simulacra-inc/chibi-yomi): Apache-2.0。イメージに入る
 - [LexiBit-Yomi の辞書とモデル](https://huggingface.co/sizumita/lexibit-yomi): **CC BY-SA 4.0**。イメージに入る。配布時は出典の表示が必要で、辞書やモデルを改変して配るときは同じライセンスにする
-- [Haas-ja-v1.5](https://huggingface.co/third-intelligence/Haas-ja-v1.5): Apache-2.0。イメージに入らない
+- [Haas-ja-v1.5](https://huggingface.co/third-intelligence/Haas-ja-v1.5): Apache-2.0。イメージに入らない。AX630C 用に変換したものを、このリポジトリのリリースで配布する(変換には [Pulsar2](https://huggingface.co/AXERA-TECH/Pulsar2) を使用。配布ページの表示は BSD-3-Clause)
 - [TinySwallow-1.5B-Instruct](https://huggingface.co/SakanaAI/TinySwallow-1.5B-Instruct)([AX630C 用の変換版](https://huggingface.co/taoki/TinySwallow-1.5B-Instruct-w8a16)): Apache-2.0。イメージに入らない。学習に Gemma の出力を使っているため、[Gemma の利用条件](https://ai.google.dev/gemma/terms)と[禁止事項](https://ai.google.dev/gemma/prohibited_use_policy)も守る必要がある。モデルカードには、研究開発用の試作で商用利用を意図しないという記載と、条件を守れば商用も可という記載の両方がある
 
 ## ビルドしたイメージを配布するときの注意
