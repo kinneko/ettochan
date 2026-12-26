@@ -1,0 +1,78 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT (br2-jarvis)
+# Speak a short Japanese sentence through the Module LLM speaker.
+#   jarvis-say [-w <seconds>] <text>
+#   jarvis-say --refresh          forget every cached sentence (they are synthesised again)
+#
+# The sentence is synthesised by an OpenAI-compatible /v1/audio/speech server (default: the
+# local chibi-tts, chibi-tts.service) and cached in /var/cache/jarvis-say, so it can be
+# spoken again while that server is not running. -w: how long to wait for the server when
+# the sentence is not cached yet (default 30 s). Exit 1 if it could not be spoken.
+#
+# The cache follows the TTS: it is kept per "fingerprint" of the TTS settings (URL, model,
+# voice) and of the files of the local engine (size and time of JARVIS_TTS_FILES). When the
+# voice or the engine changes, the old sentences are dropped and synthesised again on their
+# next use. For a remote TTS whose engine changes without a settings change, run --refresh.
+#
+# Settings: /etc/default/jarvis-voice.
+JARVIS_SAY=yes
+JARVIS_SAY_VOICE=mio
+JARVIS_TTS_URL=http://127.0.0.1:8001
+JARVIS_TTS_MODEL=
+JARVIS_TTS_KEY=
+JARVIS_TTS_FILES="/usr/bin/jarvis-chibi /opt/jarvis/chibi /usr/lib/systemd/system/chibi-tts.service"
+[ -r /etc/default/jarvis-voice ] && . /etc/default/jarvis-voice
+JARVIS_TTS_MODEL=${JARVIS_TTS_MODEL:-chibi-tts-$JARVIS_SAY_VOICE}
+CACHE=/var/cache/jarvis-say
+
+if [ "$1" = --refresh ]; then
+	rm -rf "$CACHE"
+	echo "jarvis-say: cache cleared"
+	exit 0
+fi
+[ "$JARVIS_SAY" = yes ] || exit 0
+
+wait_s=30
+[ "$1" = -w ] && { wait_s=$2; shift 2; }
+text=$*
+[ -n "$text" ] || { echo "usage: $0 [-w seconds] <text> | --refresh" >&2; exit 2; }
+mkdir -p "$CACHE" /run/jarvis
+
+# fingerprint of the TTS: settings + size/time of the engine files (no hashing: cheap at every call)
+fingerprint() {
+	{
+		echo "$JARVIS_TTS_URL|$JARVIS_TTS_MODEL|$JARVIS_SAY_VOICE"
+		for p in $JARVIS_TTS_FILES; do
+			[ -e "$p" ] || continue
+			find "$p" -type f -exec stat -c '%n %s %Y' {} \; 2>/dev/null
+		done | sort
+	} | md5sum | cut -c1-12
+}
+fp=$(fingerprint)
+dir="$CACHE/$fp"
+if [ ! -d "$dir" ]; then
+	# the TTS changed (or first use): drop the sentences of the old one
+	for d in "$CACHE"/*/; do [ -d "$d" ] && rm -rf "$d"; done
+	mkdir -p "$dir"
+fi
+f="$dir/$(printf '%s' "$text" | md5sum | cut -c1-16).wav"
+
+if [ ! -s "$f" ]; then
+	t=0
+	until wget -q -T 2 -O /dev/null "$JARVIS_TTS_URL/v1/models" 2>/dev/null; do
+		[ "$t" -ge "$wait_s" ] && { echo "jarvis-say: TTS not available: $text" >&2; exit 1; }
+		sleep 1; t=$((t + 1))
+	done
+	esc=$(printf '%s' "$text" | sed 's/\\/\\\\/g; s/"/\\"/g')
+	body="{\"model\":\"$JARVIS_TTS_MODEL\",\"voice\":\"$JARVIS_SAY_VOICE\",\"input\":\"$esc\",\"response_format\":\"wav\"}"
+	set -- --header "Content-Type: application/json"
+	[ -n "$JARVIS_TTS_KEY" ] && set -- "$@" --header "Authorization: Bearer $JARVIS_TTS_KEY"
+	wget -q -T 30 -O "$f.part" "$@" --post-data "$body" "$JARVIS_TTS_URL/v1/audio/speech" \
+		&& [ -s "$f.part" ] && mv "$f.part" "$f" || {
+		rm -f "$f.part"; echo "jarvis-say: synthesis failed: $text" >&2; exit 1; }
+fi
+# one sentence at a time
+exec 9>/run/jarvis/say.lock
+flock 9
+echo "jarvis-say: $text"
+aplay -q "$f"

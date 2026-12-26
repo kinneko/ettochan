@@ -1,0 +1,15 @@
+config BR2_PACKAGE_JARVIS_MODELS
+	bool "jarvis-models"
+	help
+	  The model files are NOT part of the image (their licenses
+	  differ from the code: TinySwallow-1.5B follows the Gemma Terms
+	  of Use and its model card). They are copied to /opt/jarvis/models after
+	  flashing, with br2-jarvis/tools/push-models.sh on a PC, which
+	  can download them from Hugging Face at pinned commits:
+	    taoki/TinySwallow-1.5B-Instruct-w8a16 (Pulsar2 3.3, p128)
+	  or from a directory:
+	    Haas-ja-v1.5 converted for the AX630C (639 MB; not published)
+	  The chibi-tts models are in the image: jarvis-chibi-models.
+
+	  This package installs /usr/bin/jarvis-models (status / verify)
+	  and the expected sha256 of every model file.

@@ -1,0 +1,61 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Load the minimal AXERA NPU driver set (ax_sys, ax_cmm, ax_pool, ax_base,
+# ax_npu; same order as the M5Stack script) and set
+# the NPU bandwidth limiter. Written for br2-jarvis; replaces the M5Stack
+# /soc/scripts/auto_load_all_drv.sh and npu_set_bw_limiter.sh for the
+# NPU-only use case.
+
+KO_DIR=/usr/lib/axera/ko
+AXERA_CMMPOOL="anonymous,0,0x80000000,3072M"
+AXERA_NPU_BW_LIMIT=0
+[ -r /etc/default/axera-npu ] && . /etc/default/axera-npu
+
+loaded() { grep -q "^$1 " /proc/modules; }
+
+load() {
+	m=$1; shift
+	loaded "$m" && return 0
+	insmod "$KO_DIR/$m.ko" "$@" || { echo "axera-npu: failed to load $m" >&2; exit 1; }
+}
+
+bw_limit() {
+	bw=/proc/ax_proc/bw_limit
+	[ -d "$bw" ] || return 0
+	[ -d "$bw/npu" ] || echo "14 1" > "$bw/register"
+	# Same register writes as the M5Stack npu_set_bw_limiter.sh.
+	devmem 0x3890068 32 0x1
+	devmem 0x3890064 32 0x1
+	[ -w "$bw/npu/limiter_val_sum_rdwr" ] && \
+		echo "$AXERA_NPU_BW_LIMIT" > "$bw/npu/limiter_val_sum_rdwr"
+}
+
+missing_kos() {
+	for m in ax_sys ax_cmm ax_pool ax_base ax_npu; do
+		[ -f "$KO_DIR/$m.ko" ] || printf ' %s' "$m"
+	done
+}
+
+case "$1" in
+start)
+	miss=$(missing_kos)
+	if [ -n "$miss" ]; then
+		# Image built without the AXERA modules (BR2_PACKAGE_AXERA_NPU_RUNTIME_KMODS=n):
+		# not an error; the NPU services are skipped until they are installed.
+		echo "axera-npu: kernel modules not installed:$miss (install them with tools/push-axera-ko.sh)"
+		exit 0
+	fi
+	load ax_sys
+	load ax_cmm cmmpool="$AXERA_CMMPOOL"
+	load ax_pool    # AX_SYS_Init() fails without ax_pool (found on the device)
+	load ax_base
+	load ax_npu
+	bw_limit
+	echo "axera-npu: loaded ($(cat /proc/ax_proc/chip_type 2>/dev/null))"
+	;;
+stop)
+	for m in ax_npu ax_base ax_pool ax_cmm ax_sys; do loaded "$m" && rmmod "$m"; done
+	;;
+*)
+	echo "usage: $0 start|stop" >&2; exit 2 ;;
+esac

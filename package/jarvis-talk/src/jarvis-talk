@@ -1,0 +1,586 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: MIT (br2-jarvis)
+"""Spoken dialogue on the Module LLM alone: microphone -> jarvis-haas -> tinyswallow-api -> chibi-tts -> speaker.
+
+  jarvis-talk [--wake エットちゃん | --name ジャービス,ジャーヴィス] [--sentences] [--no-filler] [--no-sounds] [--quiet] [--feed <16 kHz mono .wav>]
+
+It listens all the time. When someone has finished speaking, it answers, and it does not hear anything while it thinks
+and speaks (there is no echo canceller, so it cannot be interrupted). Audio is kept in memory only.
+  --wake       wait for a wake word: nothing is recognised before it. "エットちゃん、明日は…" in one go, or the word alone,
+               then the question after はい。 For 10 s after an answer it is not needed. The word is a pack: a folder with
+               manifest.json and head.onnx in /opt/jarvis/wake (added later) or /usr/share/jarvis/wake; give its
+               phrase or folder name
+  --name       answer only to what contains one of these names, and for 10 s after an answer to anything
+  --sentences  speak whole sentences only (default: also start at a 、, which answers sooner)
+  --no-filler  say nothing while the answer takes long (default: a low, slow えーっと after 2 s)
+  --no-sounds  no soft sound while it thinks, and none when it starts and stops listening without the wake word
+  --quiet      do not log what is said
+  --feed       take a recording for the microphone (in real time) and stop after it: for tests
+LED: dim green waiting for the wake word, green listening, white hearing, blue thinking, purple speaking. Settings: /etc/default/jarvis-voice (the voice).
+"""
+import argparse
+import array
+import collections
+import ctypes
+import fcntl
+import http.client
+import io
+import itertools
+import json
+import math
+import os
+import queue
+import re
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unicodedata
+import warnings
+import wave
+
+warnings.filterwarnings("ignore", category=DeprecationWarning)
+import audioop  # noqa: E402
+
+RATE, FRAME = 16000, 640          # 20 ms of 16-bit mono
+COMB = 8                          # x[n] - x[n-4]: no DC or rumble, most weight on 1-3 kHz
+START, KEEP = 3.5, 2.0            # speech starts / goes on above the noise floor times this ...
+START_MIN, KEEP_MIN = 100, 60     # ... and above this (RMS of the comb)
+PRE = 20                          # frames kept from before the start
+LEAD = bytes(RATE * 2 * 3 // 10)  # silence put before a turn: Haas mishears a first word that begins at once
+RECOGNISE_AFTER, END_AFTER = 15, 32   # frames of silence: recognise already / the turn is over
+MIN_SPEECH, MAX_TURN = 10, 750    # frames
+HISTORY, FORGET = 4, 90           # messages, and seconds after which a new conversation starts
+LOCK = "/run/jarvis/say.lock"     # held by whoever speaks (jarvis-say too)
+WAKE_DIRS = ("/opt/jarvis/wake", "/usr/share/jarvis/wake")
+WAKE_HOP, WAKE_KEEP = 10, 125     # frames between scores; frames before a hit that belong to the turn
+OPEN_AFTER, OPEN_CALLED = 10, 8   # seconds without the wake word after an answer / after the word alone
+CALLED = "はい。"
+CHIME_LEVEL, POP_LEVEL = 0.07, 0.8    # of full scale; the speaker gives little of notes as low as the pop
+POP_HZ, POP_GAPS = 260, (0.5, 0.5, 1.5)   # seconds of silence after each of the three pops
+LEDS = {"wait": "0 6 0", "listen": "0 40 0", "hear": "50 50 50", "think": "0 0 80", "speak": "50 0 50"}
+MAX_SENTENCES, MAX_TOKENS = 2, 80
+FILLER, FILLER_AFTER = "えーっと、", 2.0
+FILLER_STYLE, FILLER_VOLUME = ["--speed", "0.65", "--semitones", "-4"], 0.65   # low, slow and soft: thinking aloud
+APOLOGY = "すみません、うまく答えられませんでした。"
+
+
+def log(*a):
+    print(*a, flush=True)
+
+
+def led(state):
+    subprocess.Popen(["/usr/sbin/jarvis-led", *LEDS[state].split()] if state in LEDS else ["/usr/sbin/jarvis-led", state])
+
+
+def voice_name():
+    try:
+        for line in open("/etc/default/jarvis-voice"):
+            if line.startswith("JARVIS_SAY_VOICE="):
+                return line.split("=", 1)[1].strip().strip('"') or "mio"
+    except OSError:
+        pass
+    return "mio"
+
+
+def post(port, path, body, ctype, timeout=60):
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
+    c.request("POST", path, body, {"Content-Type": ctype})
+    r = c.getresponse()
+    if r.status != 200:
+        raise RuntimeError(f"port {port}: HTTP {r.status} {r.read()[:200]!r}")
+    return c, r
+
+
+def recognise(pcm):
+    f = io.BytesIO()
+    with wave.open(f, "wb") as w:
+        w.setnchannels(1), w.setsampwidth(2), w.setframerate(RATE), w.writeframes(LEAD + pcm)
+    m = "jarvis-talk-part"
+    body = (f'--{m}\r\nContent-Disposition: form-data; name="file"; filename="a.wav"\r\n\r\n').encode() + f.getvalue() \
+        + f"\r\n--{m}--\r\n".encode()
+    c, r = post(8002, "/v1/audio/transcriptions", body, "multipart/form-data; boundary=" + m)
+    text = json.loads(r.read())["text"].strip()
+    c.close()
+    return text
+
+
+class Recognition(threading.Thread):
+    """Recognises pcm in the background; result() waits for the text."""
+
+    def __init__(self, pcm):
+        super().__init__(daemon=True)
+        self.pcm, self.text, self.error = pcm, "", None
+        self.start()
+
+    def run(self):
+        try:
+            self.text = recognise(self.pcm)
+        except Exception as e:
+            self.error = e
+
+    def result(self):
+        self.join()
+        if self.error:
+            raise self.error
+        return self.text
+
+
+def answer_parts(messages, clauses):
+    """The LLM's answer in parts as they come, at most MAX_SENTENCES."""
+    req = {"messages": messages, "stream": True, "max_tokens": MAX_TOKENS}
+    if clauses:
+        req["split"] = "clause"
+    c, r = post(8000, "/v1/chat/completions", json.dumps(req), "application/json", 120)
+    sentences = 0
+    try:
+        for line in r:
+            if line.startswith(b"data: {"):
+                part = (json.loads(line[6:])["choices"][0]["delta"].get("content") or "")
+                part = re.sub(r"[*#`\ufffd]|^\s*(?:-\s+|・\s*)", "", part).strip()      # nothing to read aloud
+                if any(ch.isalnum() for ch in part):
+                    yield part
+                    sentences += part[-1] in "。！？!?"
+                    if sentences >= MAX_SENTENCES:
+                        break
+    finally:
+        r.close(), c.close()        # the servers stop when nobody reads
+
+
+def synthesise(text, voice):
+    c, r = post(8001, "/v1/audio/speech", json.dumps({"model": "chibi-tts-" + voice, "voice": voice, "input": text,
+                                                      "response_format": "wav"}), "application/json")
+    data = r.read()
+    c.close()
+    return data
+
+
+def make_filler(voice):
+    """The filler as a .wav, or None: the server has no pitch setting, so the program makes it."""
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            f = d + "/f.wav"
+            subprocess.run(["/usr/bin/jarvis-chibi", "say", "--models", "/opt/jarvis/chibi", "--voice", voice, *FILLER_STYLE,
+                            FILLER, f], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+            with wave.open(f) as w:
+                params, pcm = w.getparams(), w.readframes(w.getnframes())
+        out = io.BytesIO()
+        with wave.open(out, "wb") as w:
+            w.setparams(params), w.writeframes(audioop.mul(pcm, 2, FILLER_VOLUME))
+        return out.getvalue()
+    except (OSError, subprocess.SubprocessError) as e:
+        log("no filler:", e)
+        return None
+
+
+def kana(s):
+    s = re.sub(r"[\s、。,.!?]", "", unicodedata.normalize("NFKC", s)).lower()
+    return "".join(chr(ord(c) + 0x60) if "ぁ" <= c <= "ゖ" else c for c in s)
+
+
+class WakeWord:
+    """A wake word pack (format wakeforge-head-v1), scored in the background on the last window of audio."""
+
+    def __init__(self, word):
+        self.pack = self._find(word)
+        m = self.pack[1]
+        self.phrase, self.strip = m["phrase"], re.compile(m.get("asr_strip") or re.escape(m["phrase"]))
+        self.threshold, self.window = m.get("threshold", 0.7), int(m.get("window_s", 1.5) * RATE) * 2
+        self.debounce = m.get("debounce_ms", 2500) / 1000
+        head = os.path.join(self.pack[0], m.get("head", "head.onnx"))
+        name = m["featurizer"] + ".onnx"
+        fe = next((f for f in [os.path.join(self.pack[0], name)] + [os.path.join(d, "featurizers", name) for d in WAKE_DIRS]
+                   if os.path.isfile(f)), None)
+        if not fe:
+            sys.exit(f"wake word {self.phrase}: {name} not found")
+        self.lib = ctypes.CDLL("libjarvis-wake.so")
+        self.lib.wake_open.restype, self.lib.wake_open.argtypes = ctypes.c_void_p, [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int]
+        self.lib.wake_score.restype = ctypes.c_float
+        self.lib.wake_score.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int, ctypes.c_int]
+        self.net = self.lib.wake_open(fe.encode(), head.encode(), m["feature_dim"])
+        if not self.net:
+            sys.exit(f"wake word {self.phrase}: the models do not open")
+        self.lock, self.jobs, self.busy, self.hit, self.last, self.epoch = threading.Lock(), queue.Queue(), False, False, 0, 0
+        self.reset()
+        threading.Thread(target=self._work, daemon=True).start()
+
+    @staticmethod
+    def _find(word):
+        have = []
+        for d in WAKE_DIRS:
+            for i in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+                try:
+                    with open(os.path.join(d, i, "manifest.json"), encoding="utf-8") as f:
+                        m = json.load(f)
+                except (OSError, ValueError):
+                    continue
+                have.append(m.get("phrase", i))
+                if m.get("format") == "wakeforge-head-v1" and (word == i or kana(word) in map(kana, [m["phrase"], *m.get("aliases", [])])):
+                    return os.path.join(d, i), m
+        sys.exit(f"no wake word pack for {word}; there are: {', '.join(have) or 'none'}")
+
+    def reset(self):
+        with self.lock:
+            self.pcm, self.loud, self.since, self.hit = bytearray(), collections.deque(maxlen=75), 0, False
+            self.epoch += 1
+
+    def feed(self, b, loud):
+        self.pcm += b
+        del self.pcm[:-self.window]
+        self.loud.append(loud)
+        self.since += 1
+        if self.since >= WAKE_HOP and len(self.pcm) >= RATE and sum(self.loud) >= 6 and not self.busy:   # silence costs nothing
+            self.since, self.busy = 0, True
+            self.jobs.put((self.epoch, bytes(self.pcm)))
+
+    def take_hit(self):
+        with self.lock:
+            h, self.hit = self.hit, False
+        return h
+
+    def _work(self):
+        while True:
+            epoch, pcm = self.jobs.get()
+            p, now = self.lib.wake_score(self.net, pcm, len(pcm) // 2, 1), time.monotonic()
+            self.busy = False
+            with self.lock:
+                fire = p >= self.threshold and epoch == self.epoch and now - self.last >= self.debounce
+                if fire:
+                    self.hit, self.last = True, now
+            if p >= 0.4:      # for tuning the threshold
+                log("wake word %.2f%s" % (p, " *" if fire else ""))
+
+
+class Microphone:
+    """Turns of speech from a stream of frames. With a wake word, only those that hold it or start while open."""
+
+    def __init__(self, feed=None, wake=None, sounds=None):
+        self.sounds = sounds
+        self.wake, self.open_until, self.called, self.after = wake, 0 if wake else float("inf"), False, 0
+        self.feed, self.frames, self.level = feed, queue.Queue(), collections.deque([START_MIN / START] * 25, 150)
+        self.tail = bytes(COMB)
+        self.lock = os.open(LOCK, os.O_RDWR | os.O_CREAT, 0o644)
+        self.quiet_until = 0
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self):
+        if self.feed:
+            with wave.open(self.feed) as w:
+                assert (w.getframerate(), w.getnchannels(), w.getsampwidth()) == (RATE, 1, 2), "16 kHz mono 16-bit only"
+                pcm = w.readframes(w.getnframes()) + bytes(RATE * 2 * 2)
+            t = time.monotonic()
+            for i in range(0, len(pcm) - FRAME + 1, FRAME):
+                time.sleep(max(0, t + i / 2 / RATE - time.monotonic()))
+                self.frames.put(pcm[i:i + FRAME])
+            self.frames.put(None)
+            return
+        while True:
+            p = subprocess.Popen(["arecord", "-q", "-D", "jarvis_mic", "-t", "raw", "-f", "S16_LE", "-r", str(RATE), "-c", "1"],
+                                 stdout=subprocess.PIPE)
+            while len(b := p.stdout.read(FRAME)) == FRAME:
+                self.frames.put(b)
+            p.wait()
+            log("microphone stopped; trying again")
+            time.sleep(2)
+
+    def flush(self):
+        """Forget what was heard until now (and the echo of the next moment)."""
+        self.quiet_until = time.monotonic() + 0.25
+        while not self.frames.empty():
+            if self.frames.get() is None:
+                self.frames.put(None)
+                return
+
+    def speaking(self):
+        """Whether something on this device is speaking (then the microphone hears it)."""
+        if self.feed:
+            return False
+        try:
+            fcntl.flock(self.lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            fcntl.flock(self.lock, fcntl.LOCK_UN)
+            return time.monotonic() < self.quiet_until
+        except BlockingIOError:
+            self.quiet_until = time.monotonic() + 0.25
+            return True
+
+    def turn(self):
+        """The next turn: (its recognition, when its speech ended), or None when a feed is over. self.called: whether
+        the wake word was heard in it, self.after: frames of speech after it."""
+        before = collections.deque(maxlen=PRE)
+        loud = collections.deque(maxlen=10)
+        heard, speech, silent, early = None, 0, 0, None
+        wake, self.called = self.wake, False
+        idle = "listen" if time.monotonic() < self.open_until else "wait"
+        led(idle)
+        while True:
+            b = self.frames.get()
+            if b is None:
+                return None
+            if self.speaking():
+                if heard is not None:
+                    led(idle)
+                if wake:
+                    wake.reset()
+                self.called = False
+                before.clear(), loud.clear()
+                heard, speech, silent, early = None, 0, 0, None
+                continue
+            shifted, self.tail = self.tail + b[:-COMB], b[-COMB:]
+            v = audioop.rms(audioop.add(b, audioop.mul(shifted, 2, -1), 2), 2)
+            floor = sorted(self.level)[len(self.level) // 5]
+            self.level.append(v)
+            if heard is None and idle == "listen" and time.monotonic() >= self.open_until:
+                idle = "wait"
+                led(idle)
+                threading.Thread(target=self.sounds.cue, args=(self.sounds.closed,), daemon=True).start()
+            if wake:
+                wake.feed(b, v > max(START_MIN, START * floor))
+                if wake.take_hit():
+                    self.called, self.after = True, 0
+                    led("hear")
+                    if heard is None:       # a short or soft word: the turn starts here
+                        heard, speech, silent, early = bytearray(b"".join(before)), 0, 0, None
+                        keep, addressed = max(KEEP_MIN, KEEP * floor), True
+                    else:                   # what was said before the word is not for us
+                        del heard[:-WAKE_KEEP * FRAME]
+                        early = None
+                        if silent >= RECOGNISE_AFTER:
+                            early = Recognition(bytes(heard))
+            if heard is None:
+                before.append(b)
+                loud.append(v > max(START_MIN, START * floor))
+                if sum(loud) >= 6:
+                    heard, speech, silent, early = bytearray(b"".join(before)), sum(loud), 0, None
+                    keep = max(KEEP_MIN, KEEP * floor)
+                    addressed = self.called or time.monotonic() < self.open_until
+                    if addressed:
+                        led("hear")
+                continue
+            heard += b
+            if v > keep:
+                speech, silent, early, self.after = speech + 1, 0, None, self.after + 1
+            else:
+                silent += 1
+            if silent == RECOGNISE_AFTER and not early and (addressed or self.called):
+                early = Recognition(bytes(heard))
+            if silent >= END_AFTER or len(heard) >= MAX_TURN * FRAME:
+                if self.called or speech >= MIN_SPEECH and addressed:
+                    return early or Recognition(bytes(heard)), time.monotonic() - silent * 0.02
+                before.clear(), loud.clear()
+                heard, self.called = None, False
+                led(idle)
+
+
+def sound(seconds, level, tones, shape):
+    """A .wav of tones [(start in s, Hz)]; shape(t, Hz) gives one of them."""
+    pcm = [0.0] * int(seconds * RATE)
+    for start, hz in tones:
+        a = int(start * RATE)
+        for i in range(len(pcm) - a):
+            pcm[a + i] += shape(i / RATE, hz)
+    f = io.BytesIO()
+    with wave.open(f, "wb") as w:
+        w.setnchannels(1), w.setsampwidth(2), w.setframerate(RATE)
+        w.writeframes(array.array("h", [int(32767 * level * v) for v in pcm]).tobytes())
+    return f.getvalue()
+
+
+def chime(t, hz):
+    return min(1, t / 0.008) * math.exp(-t / 0.07) * math.sin(2 * math.pi * hz * t)
+
+
+def pop(t, hz):
+    """Low and short, like a telephone line that comes and goes; it falls a little: "po", not "pi"."""
+    phase = 2 * math.pi * hz * (t + 0.003 * (1 - math.exp(-t / 0.012)))
+    return min(1, t / 0.004) * math.exp(-t / 0.028) * (
+        math.sin(phase) + 0.35 * math.sin(2 * phase) + 0.1 * math.sin(3 * phase)) / 1.3
+
+
+class Sounds:
+    """What fills the silence of a dialogue. The microphone is not listened to while any of it plays."""
+
+    def __init__(self, on):
+        self.on, self.thread, self.ended = on, None, threading.Event()
+        self.thinking = sound(0.15, POP_LEVEL, [(0, POP_HZ)], pop)
+        self.your_turn = sound(0.4, CHIME_LEVEL, [(0, 1319), (0.11, 1976)], chime)
+        self.closed = sound(0.45, CHIME_LEVEL, [(0, 1568), (0.13, 1047)], chime)
+
+    def think(self):
+        if self.on and not self.thread:
+            self.ended.clear()
+            self.thread = threading.Thread(target=self._think, daemon=True)
+            self.thread.start()
+
+    def _think(self):
+        for gap in itertools.cycle(POP_GAPS):
+            subprocess.run(["aplay", "-q", "-"], input=self.thinking)
+            if self.ended.wait(gap):
+                return
+
+    def stop(self):
+        """Ends the thinking sound; a pop that has begun rings out first."""
+        if self.thread:
+            self.ended.set()
+            self.thread.join()
+            self.thread = None
+
+    def cue(self, clip):
+        if self.on:
+            play_alone(clip)
+
+
+def play_alone(clip):
+    with open(LOCK, "a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        subprocess.run(["aplay", "-q", "-"], input=clip)
+
+
+def speak(parts, voice, ended, quiet, filler, sounds):
+    """Speaks the parts as they come, made ahead while the one before plays. Returns the text spoken."""
+    clips, said = queue.Queue(), []
+
+    def make():
+        try:
+            for part in parts:
+                t = time.monotonic()
+                clip = synthesise(part, voice)
+                clips.put((part, clip, t, time.monotonic()))
+        except Exception as e:
+            clips.put(e)
+        clips.put(None)
+
+    threading.Thread(target=make, daemon=True).start()
+    lock = os.open(LOCK, os.O_RDWR | os.O_CREAT, 0o644)
+    try:
+        sounds.think()
+        try:
+            c = clips.get(timeout=max(0, ended + FILLER_AFTER - time.monotonic()) if filler else None)
+        except queue.Empty:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            sounds.stop()
+            subprocess.run(["aplay", "-q", "-"], input=filler)
+            sounds.think()
+            c = clips.get()
+        sounds.stop()
+        while c is not None:
+            if isinstance(c, Exception):
+                log("failed:", c)
+                if not said:
+                    fcntl.flock(lock, fcntl.LOCK_UN)
+                    subprocess.run(["/usr/bin/jarvis-say", APOLOGY])
+                break
+            part, clip, came, made = c
+            if not said:
+                led("speak")
+                fcntl.flock(lock, fcntl.LOCK_EX)
+            log("  %5.2f s text, %5.2f s speech%s" % (came - ended, time.monotonic() - ended, "" if quiet else " | " + part))
+            said.append(part)
+            subprocess.run(["aplay", "-q", "-"], input=clip)
+            try:
+                c = clips.get(timeout=0.4)
+            except queue.Empty:         # the LLM is slower than the speech
+                sounds.think()
+                c = clips.get()
+                sounds.stop()
+    finally:
+        sounds.stop()
+        os.close(lock)
+    return "".join(said)
+
+
+def wait_for_servers():
+    for port in (8002, 8000, 8001):
+        for i in range(120):
+            try:
+                c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                c.request("GET", "/health")
+                c.getresponse().read()
+                break
+            except OSError:
+                time.sleep(1)
+        else:
+            sys.exit(f"nothing answers on port {port}: see jarvis-models status")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--wake", default="")
+    ap.add_argument("--name", default="")
+    ap.add_argument("--sentences", action="store_true")
+    ap.add_argument("--no-filler", action="store_true")
+    ap.add_argument("--no-sounds", action="store_true")
+    ap.add_argument("--quiet", action="store_true")
+    ap.add_argument("--feed")
+    a = ap.parse_args()
+    if a.feed and not os.path.isfile(a.feed):
+        ap.error(f"{a.feed}: no such file")
+    norm = lambda s: unicodedata.normalize("NFKC", s).lower()  # noqa: E731
+    names = [norm(n) for n in a.name.split(",") if n.strip()]
+    for s in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(s, lambda *_: sys.exit(0))
+    os.makedirs("/run/jarvis", exist_ok=True)
+    wait_for_servers()
+    voice, history, last = voice_name(), [], 0
+    filler = None if a.no_filler else make_filler(voice)
+    wake = WakeWord(a.wake) if a.wake else None
+    yes = synthesise(CALLED, voice) if wake else None
+    sounds = Sounds(not a.no_sounds)
+    mic = Microphone(a.feed, wake, sounds)
+    log("listening" + (f" for {wake.phrase if wake else a.name}" if wake or names else ""))
+    try:
+        while True:
+            turn = mic.turn()
+            if turn is None:
+                break
+            heard, ended = turn
+            try:
+                text = heard.result()
+            except Exception as e:
+                log("recognition failed:", e)
+                continue
+            if wake:
+                if mic.called and mic.after < MIN_SPEECH and len(text) <= 10 and not wake.strip.search(text):
+                    text = ""                               # the word alone, misheard by the recogniser
+                text = wake.strip.split(text)[-1].lstrip(" 、。,.!?！？")      # what follows the last wake word
+            if sum(c.isalnum() for c in text) < 2:
+                if mic.called:                              # the word alone: the question comes next
+                    log("called")
+                    play_alone(yes)
+                    if not a.feed:
+                        mic.flush()
+                    mic.open_until = time.monotonic() + OPEN_CALLED
+                continue
+            now = time.monotonic()
+            if names and now - last > 10 and not any(n in norm(text) for n in names):
+                log("not addressed" + ("" if a.quiet else f": {text}"))
+                continue
+            led("think")
+            log("heard after %.2f s%s" % (now - ended, "" if a.quiet else f": {text}"))
+            if now - last > FORGET:
+                history = []
+            history = history[-HISTORY:] + [{"role": "user", "content": text}]
+            try:
+                said = speak(answer_parts(history, not a.sentences), voice, ended, a.quiet, filler, sounds)
+            except Exception as e:
+                log("failed:", e)
+                said = ""
+            if said:
+                history.append({"role": "assistant", "content": said})
+            else:
+                history.pop()
+            sounds.cue(sounds.your_turn if sounds.on else b"")
+            last = time.monotonic()
+            if wake:
+                mic.open_until = last + OPEN_AFTER
+            if not a.feed:
+                mic.flush()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        led("ready")
+
+
+if __name__ == "__main__":
+    main()

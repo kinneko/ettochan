@@ -1,0 +1,13 @@
+# THINKLET USB tethering (Android RNDIS; the THINKLET side is usually 192.168.42.129).
+# Static address, no gateway: the default route stays on the wired LAN.
+[Match]
+Name=rndis0
+
+[Link]
+RequiredForOnline=no
+
+[Network]
+Address=192.168.42.200/24
+LinkLocalAddressing=no
+IPv6AcceptRA=no
+ConfigureWithoutCarrier=yes

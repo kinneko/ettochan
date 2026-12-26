@@ -1,0 +1,19 @@
+config BR2_PACKAGE_JARVIS_HAAS
+	bool "jarvis-haas (Haas-ja-v1.5 speech recognition on the NPU)"
+	depends on BR2_INSTALL_LIBSTDCPP
+	depends on BR2_TOOLCHAIN_HAS_THREADS
+	depends on BR2_PACKAGE_JARVIS_AXLLM
+	help
+	  Japanese speech recognition with Haas-ja-v1.5 of Third
+	  Intelligence, the encoder on the AX630C NPU and the decoder on
+	  the CPU, as an OpenAI-compatible server:
+	    jarvis-haas.service  port 8002  POST /v1/audio/transcriptions
+	  The same port and API as chibi-asr in br2-jarvis v0.17.
+
+	  Model files (639 MB) are not included: put them in
+	  /opt/jarvis/models/haas-ja-v1.5-ax630c with
+	  br2-jarvis/tools/push-models.sh --haas (see jarvis-models).
+
+comment "jarvis-haas needs a toolchain w/ C++, threads and jarvis-axllm"
+	depends on !BR2_INSTALL_LIBSTDCPP || !BR2_TOOLCHAIN_HAS_THREADS || \
+		!BR2_PACKAGE_JARVIS_AXLLM

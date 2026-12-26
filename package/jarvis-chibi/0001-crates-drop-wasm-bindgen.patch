@@ -1,0 +1,46 @@
+Drop wasm-bindgen (browser builds only), so that it need not be vendored for the native build.
+
+Signed-off-by: kinneko <kinneko@gmail.com>
+---
+diff --git a/crates/asr/Cargo.toml b/crates/asr/Cargo.toml
+index f1c96b4..6306094 100644
+--- a/crates/asr/Cargo.toml
++++ b/crates/asr/Cargo.toml
+@@ -12,9 +12,6 @@ crate-type = ["cdylib", "rlib"]
+ chibi-core.workspace = true
+ serde_json.workspace = true
+ 
+-[target.'cfg(target_arch = "wasm32")'.dependencies]
+-wasm-bindgen.workspace = true
+-
+ # Each crate names its check apart, since examples of one name collide in the shared target folder.
+ [[example]]
+ name = "check-asr"
+diff --git a/crates/tts/Cargo.toml b/crates/tts/Cargo.toml
+index 19e2a00..83d51c4 100644
+--- a/crates/tts/Cargo.toml
++++ b/crates/tts/Cargo.toml
+@@ -11,9 +11,6 @@ crate-type = ["cdylib", "rlib"]
+ [dependencies]
+ chibi-core.workspace = true
+ 
+-[target.'cfg(target_arch = "wasm32")'.dependencies]
+-wasm-bindgen.workspace = true
+-
+ [dev-dependencies]
+ serde_json.workspace = true
+ 
+diff --git a/crates/yomi/Cargo.toml b/crates/yomi/Cargo.toml
+index 4f9653d..b030141 100644
+--- a/crates/yomi/Cargo.toml
++++ b/crates/yomi/Cargo.toml
+@@ -12,9 +12,6 @@ crate-type = ["cdylib", "rlib"]
+ chibi-core.workspace = true
+ serde_json.workspace = true
+ 
+-[target.'cfg(target_arch = "wasm32")'.dependencies]
+-wasm-bindgen.workspace = true
+-
+ # Each crate names its check apart, since examples of one name collide in the shared target folder.
+ [[example]]
+ name = "check-yomi"

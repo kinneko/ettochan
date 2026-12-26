@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: MIT (br2-jarvis)
+# Speaker volume of the Module LLM codec. The driver defaults (TX ANA GAIN 49 = about 0 dB,
+# TX DIG GAIN 15 = +7.5 dB) clip and rattle the small speaker; set quieter values at boot.
+# Values: /etc/default/jarvis-voice (JARVIS_SPEAKER_ANA_GAIN 0-49: -18 dB + 0.37 dB per step;
+# JARVIS_SPEAKER_DIG_GAIN 0-120: +0.5 dB per step).
+[Unit]
+Description=Module LLM speaker volume
+After=sound.target alsa-restore.service
+Wants=sound.target
+Before=jarvis-ready.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+Environment=JARVIS_SPEAKER_ANA_GAIN=12 JARVIS_SPEAKER_DIG_GAIN=0
+EnvironmentFile=-/etc/default/jarvis-voice
+ExecStart=/usr/bin/amixer -q -c Audio cset "name=TX LEFT ANA GAIN" ${JARVIS_SPEAKER_ANA_GAIN}
+ExecStart=/usr/bin/amixer -q -c Audio cset "name=TX RIGHT ANA GAIN" ${JARVIS_SPEAKER_ANA_GAIN}
+ExecStart=/usr/bin/amixer -q -c Audio cset "name=TX LEFT DIG GAIN" ${JARVIS_SPEAKER_DIG_GAIN}
+ExecStart=/usr/bin/amixer -q -c Audio cset "name=TX RIGHT DIG GAIN" ${JARVIS_SPEAKER_DIG_GAIN}
+
+[Install]
+WantedBy=multi-user.target

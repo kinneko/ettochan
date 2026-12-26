@@ -1,0 +1,9 @@
+# /etc/default/jarvis-usb-gadget (br2-jarvis)
+# Network function presented to a PC on the USB-C port:
+#   ncm   - CDC NCM. Linux, macOS, Windows 11 (and Windows 10 recent builds) without a driver
+#   ecm   - CDC ECM. Linux, macOS (older ones too); Windows has no driver
+#   rndis - Microsoft RNDIS. Windows (any) and Linux; macOS has no driver
+#   none  - no network function
+USB_NET=ncm
+# CDC ACM serial console (/dev/ttyGS0, login prompt)
+USB_SERIAL=yes

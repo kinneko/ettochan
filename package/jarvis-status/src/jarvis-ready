@@ -1,0 +1,55 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT (br2-jarvis)
+# After boot: announce the start-up, wait until the Jarvis services listen, then set the LED
+# and say what state the LLM is in.
+#   green  = all services with models are up                  "LLMを起動しました。"
+#   amber  = model files or the AXERA NPU modules missing     "モデルが入っていません。" /
+#            (services skipped by ConditionPathExists)        "NPUのドライバーが入っていません。"
+#   red    = a service failed, or did not come up in time     "LLMを起動できませんでした。"
+# The chime plays as soon as the speaker can be used; spoken sentences need chibi-tts.
+SERVICES="axllm-p128:8090 tinyswallow-api:8000 chibi-tts:8001 jarvis-haas:8002"
+TIMEOUT=${JARVIS_READY_TIMEOUT:-240}
+CHIME=/usr/share/jarvis/jarvis-chime.wav
+
+listening() {   # port open in LISTEN state (IPv4 or IPv6)
+	hex=$(printf ':%04X$' "$1")
+	cat /proc/net/tcp /proc/net/tcp6 2>/dev/null | awk -v p="$hex" '$2 ~ p && $4 == "0A" {f=1} END {exit !f}'
+}
+
+[ -r "$CHIME" ] && aplay -q "$CHIME" 2>&1 || echo "chime failed"
+# "started" as soon as the TTS server answers (it loads in a few seconds)
+/usr/bin/jarvis-say -w 60 "AIモジュールが起動しました。" &
+
+state=ready
+t=0
+while :; do
+	pending=; missing=; failed=
+	for sp in $SERVICES; do
+		s=${sp%%:*}; p=${sp##*:}
+		systemctl -q is-enabled "$s.service" 2>/dev/null || continue
+		if systemctl -q is-failed "$s.service"; then failed="$failed $s"; continue; fi
+		if [ "$(systemctl show -p ConditionResult --value "$s.service")" = no ]; then missing="$missing $s"; continue; fi
+		listening "$p" || pending="$pending $s"
+	done
+	[ -z "$pending" ] && break
+	[ $t -ge "$TIMEOUT" ] && { failed="$failed$pending (timeout)"; break; }
+	sleep 2; t=$((t + 2))
+done
+if [ -n "$failed" ]; then
+	state=error; msg="LLMを起動できませんでした。"
+	echo "failed:$failed"
+elif [ -n "$missing" ]; then
+	state=nomodel; msg="モデルが入っていません。"
+	if [ ! -d /sys/module/ax_npu ]; then
+		msg="NPUのドライバーが入っていません。"
+		echo "AXERA NPU kernel modules not installed (tools/push-axera-ko.sh)"
+	fi
+	echo "skipped (models or NPU driver missing):$missing"
+else
+	msg="LLMを起動しました。"
+	echo "all services up after ${t}s"
+fi
+/usr/sbin/jarvis-led $state
+wait    # "started" first
+/usr/bin/jarvis-say -w 30 "$msg"
+exit 0

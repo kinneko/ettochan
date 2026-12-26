@@ -1,0 +1,271 @@
+From 0f8bd4f46150ec2b0f02cf394aa549d45744d1d9 Mon Sep 17 00:00:00 2001
+From: kinneko <kinneko@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 15:56:34 +0900
+Subject: [PATCH] Run the SIMD kernels on NEON in native aarch64 builds
+
+simd.rs is built for aarch64 too, with neon.rs giving its wasm operations by the same names. Without it, builds other
+than wasm and Apple compute the matrix products one element at a time. On a Raspberry Pi 5, the median of 496 sentences
+goes from 100 ms to 14 ms, and the readings and accents are the same as those of lexibit.wasm for all of them.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ runtime/src/network.rs        |  6 ++---
+ runtime/src/network/kernel.rs | 32 +++++++++++++-----------
+ runtime/src/network/neon.rs   | 47 +++++++++++++++++++++++++++++++++++
+ runtime/src/network/simd.rs   | 20 ++++++++++++---
+ 4 files changed, 84 insertions(+), 21 deletions(-)
+ create mode 100644 runtime/src/network/neon.rs
+
+diff --git a/lexibit-yomi/runtime/src/network.rs b/lexibit-yomi/runtime/src/network.rs
+index 4135389..744b56b 100644
+--- a/lexibit-yomi/runtime/src/network.rs
++++ b/lexibit-yomi/runtime/src/network.rs
+@@ -100,14 +100,14 @@ impl Norm {
+     fn apply_into(&self, x: &[f32], y: &mut Vec<f32>) {
+         let d = self.gain.len();
+         y.resize(x.len(), 0.);
+-        #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
++        #[cfg(any(all(target_arch = "wasm32", target_feature = "simd128"), all(target_arch = "aarch64", not(target_vendor = "apple"))))]
+         {
+             for (row, out) in x.chunks_exact(d).zip(y.chunks_exact_mut(d)) {
+                 kernel::norm_row(row, &self.gain, &self.bias, out);
+             }
+             return;
+         }
+-        #[cfg(not(all(target_arch = "wasm32", target_feature = "simd128")))]
++        #[cfg(not(any(all(target_arch = "wasm32", target_feature = "simd128"), all(target_arch = "aarch64", not(target_vendor = "apple")))))]
+         {
+             let stop = x.len() / (4 * d) * (4 * d);
+             for (rows, out) in x[..stop]
+@@ -122,7 +122,7 @@ impl Norm {
+         }
+     }
+ 
+-    #[cfg(not(all(target_arch = "wasm32", target_feature = "simd128")))]
++    #[cfg(not(any(all(target_arch = "wasm32", target_feature = "simd128"), all(target_arch = "aarch64", not(target_vendor = "apple")))))]
+     fn rows<const N: usize>(&self, x: &[f32], y: &mut [f32]) {
+         let d = self.gain.len();
+         debug_assert_eq!(x.len(), N * d);
+diff --git a/lexibit-yomi/runtime/src/network/kernel.rs b/lexibit-yomi/runtime/src/network/kernel.rs
+index b615361..fe78226 100644
+--- a/lexibit-yomi/runtime/src/network/kernel.rs
++++ b/lexibit-yomi/runtime/src/network/kernel.rs
+@@ -1,13 +1,17 @@
+ //! Matrix and vector kernels for row-major activations and output-major PyTorch weights.
+ 
+-#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
++#[cfg(any(all(target_arch = "wasm32", target_feature = "simd128"), all(target_arch = "aarch64", not(target_vendor = "apple"))))]
+ #[path = "simd.rs"]
+ mod simd;
+ 
++#[cfg(all(target_arch = "aarch64", not(target_vendor = "apple")))]
++#[path = "neon.rs"]
++mod neon;
++
+ /// Apply a gate without writing every activation back to its input buffer.
+ pub(super) fn silu_multiply(row: &[f32], out: &mut [f32]) {
+     debug_assert_eq!(row.len(), out.len());
+-    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
++    #[cfg(any(all(target_arch = "wasm32", target_feature = "simd128"), all(target_arch = "aarch64", not(target_vendor = "apple"))))]
+     let (row, out) = simd::silu_multiply(row, out);
+     for (x, y) in row.iter().zip(out) {
+         *y *= *x / (1. + (-*x).exp());
+@@ -15,7 +19,7 @@ pub(super) fn silu_multiply(row: &[f32], out: &mut [f32]) {
+ }
+ 
+ pub(super) fn silu(row: &mut [f32]) {
+-    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
++    #[cfg(any(all(target_arch = "wasm32", target_feature = "simd128"), all(target_arch = "aarch64", not(target_vendor = "apple"))))]
+     let row = simd::silu(row);
+     for x in row {
+         *x /= 1. + (-*x).exp();
+@@ -25,12 +29,12 @@ pub(super) fn silu(row: &mut [f32]) {
+ #[inline(always)]
+ pub(super) fn add_slice(dst: &mut [f32], src: &[f32]) {
+     debug_assert_eq!(dst.len(), src.len());
+-    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
++    #[cfg(any(all(target_arch = "wasm32", target_feature = "simd128"), all(target_arch = "aarch64", not(target_vendor = "apple"))))]
+     {
+         simd::add_slice(dst, src);
+         return;
+     }
+-    #[cfg(not(all(target_arch = "wasm32", target_feature = "simd128")))]
++    #[cfg(not(any(all(target_arch = "wasm32", target_feature = "simd128"), all(target_arch = "aarch64", not(target_vendor = "apple")))))]
+     for (v, r) in dst.iter_mut().zip(src) {
+         *v += r;
+     }
+@@ -39,12 +43,12 @@ pub(super) fn add_slice(dst: &mut [f32], src: &[f32]) {
+ #[inline(always)]
+ pub(super) fn add_scaled(dst: &mut [f32], src: &[f32], scale: f32) {
+     debug_assert_eq!(dst.len(), src.len());
+-    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
++    #[cfg(any(all(target_arch = "wasm32", target_feature = "simd128"), all(target_arch = "aarch64", not(target_vendor = "apple"))))]
+     {
+         simd::add_scaled(dst, src, scale);
+         return;
+     }
+-    #[cfg(not(all(target_arch = "wasm32", target_feature = "simd128")))]
++    #[cfg(not(any(all(target_arch = "wasm32", target_feature = "simd128"), all(target_arch = "aarch64", not(target_vendor = "apple")))))]
+     for (v, r) in dst.iter_mut().zip(src) {
+         *v += scale * r;
+     }
+@@ -54,12 +58,12 @@ pub(super) fn add_scaled(dst: &mut [f32], src: &[f32], scale: f32) {
+ pub(super) fn madd_slice(dst: &mut [f32], w: &[f32], v: &[f32]) {
+     debug_assert_eq!(dst.len(), w.len());
+     debug_assert_eq!(dst.len(), v.len());
+-    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
++    #[cfg(any(all(target_arch = "wasm32", target_feature = "simd128"), all(target_arch = "aarch64", not(target_vendor = "apple"))))]
+     {
+         simd::madd_slice(dst, w, v);
+         return;
+     }
+-    #[cfg(not(all(target_arch = "wasm32", target_feature = "simd128")))]
++    #[cfg(not(any(all(target_arch = "wasm32", target_feature = "simd128"), all(target_arch = "aarch64", not(target_vendor = "apple")))))]
+     for ((r, weight), val) in dst.iter_mut().zip(w).zip(v) {
+         *r += weight * val;
+     }
+@@ -68,20 +72,20 @@ pub(super) fn madd_slice(dst: &mut [f32], w: &[f32], v: &[f32]) {
+ #[inline(always)]
+ pub(super) fn dot_f32(a: &[f32], b: &[f32]) -> f32 {
+     debug_assert_eq!(a.len(), b.len());
+-    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
++    #[cfg(any(all(target_arch = "wasm32", target_feature = "simd128"), all(target_arch = "aarch64", not(target_vendor = "apple"))))]
+     return simd::dot_f32(a, b);
+-    #[cfg(not(all(target_arch = "wasm32", target_feature = "simd128")))]
++    #[cfg(not(any(all(target_arch = "wasm32", target_feature = "simd128"), all(target_arch = "aarch64", not(target_vendor = "apple")))))]
+     a.iter().zip(b).map(|(x, y)| x * y).sum()
+ }
+ 
+-#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
++#[cfg(any(all(target_arch = "wasm32", target_feature = "simd128"), all(target_arch = "aarch64", not(target_vendor = "apple"))))]
+ #[inline(always)]
+ pub(super) fn norm_row(row: &[f32], gain: &[f32], bias: &[f32], out: &mut [f32]) {
+     simd::norm_row(row, gain, bias, out);
+ }
+ 
+ pub(super) fn pack(weight: Vec<f32>, _input: usize, _output: usize) -> Vec<f32> {
+-    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
++    #[cfg(any(all(target_arch = "wasm32", target_feature = "simd128"), all(target_arch = "aarch64", not(target_vendor = "apple"))))]
+     if _output.is_multiple_of(simd::PANEL) {
+         return simd::pack(&weight, _input);
+     }
+@@ -106,7 +110,7 @@ pub(super) fn multiply(x: &[f32], w: &[f32], bias: &[f32], k: usize, y: &mut [f3
+     }
+     #[cfg(not(target_vendor = "apple"))]
+     {
+-        #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
++        #[cfg(any(all(target_arch = "wasm32", target_feature = "simd128"), all(target_arch = "aarch64", not(target_vendor = "apple"))))]
+         if n.is_multiple_of(simd::PANEL) {
+             simd::panel(x, w, bias, k, y);
+             return;
+diff --git a/lexibit-yomi/runtime/src/network/neon.rs b/lexibit-yomi/runtime/src/network/neon.rs
+new file mode 100644
+index 0000000..aa5e4b5
+--- /dev/null
++++ b/lexibit-yomi/runtime/src/network/neon.rs
+@@ -0,0 +1,47 @@
++//! The wasm32 SIMD operations that simd.rs uses, by the same names, on NEON.
++#![allow(non_camel_case_types)]
++
++use core::arch::aarch64::*;
++
++pub(super) type v128 = float32x4_t;
++
++macro_rules! ops {
++    ($($(#[$doc:meta])* $name:ident($($a:ident: $t:ty),*) -> $r:ty = $e:expr;)*) => {
++        // NEON is part of every aarch64 target that has the standard library.
++        $($(#[$doc])* #[inline(always)] pub(super) fn $name($($a: $t),*) -> $r { unsafe { $e } })*
++    };
++}
++
++ops! {
++    f32x4_splat(a: f32) -> v128 = vdupq_n_f32(a);
++    f32x4_add(a: v128, b: v128) -> v128 = vaddq_f32(a, b);
++    f32x4_sub(a: v128, b: v128) -> v128 = vsubq_f32(a, b);
++    f32x4_mul(a: v128, b: v128) -> v128 = vmulq_f32(a, b);
++    f32x4_div(a: v128, b: v128) -> v128 = vdivq_f32(a, b);
++    f32x4_relaxed_madd(a: v128, b: v128, c: v128) -> v128 = vfmaq_f32(c, a, b);
++    f32x4_neg(a: v128) -> v128 = vnegq_f32(a);
++    f32x4_pmin(a: v128, b: v128) -> v128 = vminq_f32(a, b);
++    f32x4_pmax(a: v128, b: v128) -> v128 = vmaxq_f32(a, b);
++    f32x4_nearest(a: v128) -> v128 = vrndnq_f32(a);
++    f32x4_lt(a: v128, b: v128) -> v128 = vreinterpretq_f32_u32(vcltq_f32(a, b));
++    /// a and not b
++    v128_andnot(a: v128, b: v128) -> v128 = vreinterpretq_f32_u32(vbicq_u32(vreinterpretq_u32_f32(a), vreinterpretq_u32_f32(b)));
++    /// The sum of the four lanes
++    hsum(a: v128) -> f32 = vaddvq_f32(a);
++    /// 2^n for whole n
++    exp2i(n: v128) -> v128 = vreinterpretq_f32_s32(vshlq_n_s32::<23>(vaddq_s32(vcvtq_s32_f32(n), vdupq_n_s32(127))));
++}
++
++/// # Safety
++/// `p` points to 16 readable bytes.
++#[inline(always)]
++pub(super) unsafe fn v128_load(p: *const v128) -> v128 {
++    unsafe { vld1q_f32(p.cast()) }
++}
++
++/// # Safety
++/// `p` points to 16 writable bytes.
++#[inline(always)]
++pub(super) unsafe fn v128_store(p: *mut v128, a: v128) {
++    unsafe { vst1q_f32(p.cast(), a) }
++}
+diff --git a/lexibit-yomi/runtime/src/network/simd.rs b/lexibit-yomi/runtime/src/network/simd.rs
+index bce3ac6..afb1af8 100644
+--- a/lexibit-yomi/runtime/src/network/simd.rs
++++ b/lexibit-yomi/runtime/src/network/simd.rs
+@@ -1,19 +1,23 @@
+-//! Unrolled 4x16 / 2x16 / 1x16 micro-kernel for Y = X W^T + bias on wasm32+simd128.
++//! Unrolled 4x16 / 2x16 / 1x16 micro-kernel for Y = X W^T + bias on wasm32+simd128,
++//! and on aarch64 through neon.rs.
+ //!
+ //! Keeps register pressure at 21 v128 locals (16 accumulators + 4 row splats +
+ //! 1 weight vector) with bias added only at store, eliminating register spills
+ //! while reusing every loaded weight vector 4x (2x higher arithmetic intensity
+ //! than 2x32).
+ 
++#[cfg(target_arch = "aarch64")]
++use super::neon::*;
++#[cfg(target_arch = "wasm32")]
+ use core::arch::wasm32::*;
+ 
+ pub(super) const PANEL: usize = 16;
+ 
+ #[inline(always)]
+ fn madd(a: v128, b: v128, c: v128) -> v128 {
+-    #[cfg(target_feature = "relaxed-simd")]
++    #[cfg(any(target_feature = "relaxed-simd", target_arch = "aarch64"))]
+     return f32x4_relaxed_madd(a, b, c);
+-    #[cfg(not(target_feature = "relaxed-simd"))]
++    #[cfg(not(any(target_feature = "relaxed-simd", target_arch = "aarch64")))]
+     f32x4_add(f32x4_mul(a, b), c)
+ }
+ 
+@@ -40,7 +44,7 @@ fn silu4(x: v128) -> v128 {
+     for c in [1. / 120., 1. / 24., 1. / 6., 0.5, 1., 1.] {
+         exp = madd(exp, r, f32x4_splat(c));
+     }
+-    let scale = i32x4_shl(i32x4_add(i32x4_trunc_sat_f32x4(n), i32x4_splat(127)), 23);
++    let scale = exp2i(n);
+     let output = f32x4_div(x, madd(exp, scale, f32x4_splat(1.)));
+     v128_andnot(output, f32x4_lt(x, f32x4_splat(-80.)))
+ }
+@@ -103,6 +107,14 @@ pub(super) fn madd_slice(dst: &mut [f32], w: &[f32], v: &[f32]) {
+     }
+ }
+ 
++/// 2^n for whole n
++#[cfg(target_arch = "wasm32")]
++#[inline(always)]
++fn exp2i(n: v128) -> v128 {
++    i32x4_shl(i32x4_add(i32x4_trunc_sat_f32x4(n), i32x4_splat(127)), 23)
++}
++
++#[cfg(target_arch = "wasm32")]
+ #[inline(always)]
+ fn hsum(v: v128) -> f32 {
+     let hi = i32x4_shuffle::<2, 3, 0, 1>(v, v);
+-- 
+2.47.3
+

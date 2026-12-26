@@ -1,0 +1,4 @@
+# /etc/default/jarvis-talk (br2-jarvis): options of jarvis-talk.service, see jarvis-talk --help
+# --quiet: what is said is not written to the journal.
+# --wake エットちゃん: answer only when called. Other words: a folder in /opt/jarvis/wake (manifest.json, head.onnx).
+JARVIS_TALK_ARGS="--quiet --wake エットちゃん"

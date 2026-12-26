@@ -1,0 +1,24 @@
+config BR2_PACKAGE_JARVIS_AXLLM
+	bool "jarvis-axllm (axllm-p128)"
+	depends on BR2_INSTALL_LIBSTDCPP
+	depends on BR2_TOOLCHAIN_HAS_THREADS
+	depends on BR2_PACKAGE_AXERA_NPU_RUNTIME
+	help
+	  axllm-p128: a small HTTP server that runs single-prefill
+	  (p128) Qwen2-type LLMs on the AX630C NPU (default model:
+	  TinySwallow-1.5B). It takes token ids and streams token ids;
+	  tokenization is done by jarvis-llm-api.
+
+	  Built from:
+	    - the LLM runner of M5Stack StackFlow (MIT)
+	    - main.cpp / tokenizer_ids.cpp of br2-jarvis (MIT)
+	    - AXERA MSP headers from AXERA-TECH/ax620e_bsp_sdk
+	      v2.0.0_P7, used at build time only (not installed)
+
+	  Installs /usr/bin/axllm-p128 and axllm-p128.service
+	  (127.0.0.1:8090). Model files are not included: put them in
+	  /opt/jarvis/models/tinyswallow-1.5b-ax630c (see jarvis-models).
+
+comment "jarvis-axllm needs a toolchain w/ C++, threads and axera-npu-runtime"
+	depends on !BR2_INSTALL_LIBSTDCPP || !BR2_TOOLCHAIN_HAS_THREADS || \
+		!BR2_PACKAGE_AXERA_NPU_RUNTIME

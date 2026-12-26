@@ -1,0 +1,21 @@
+{
+ "format": "wakeforge-head-v1",
+ "id": "ettochan",
+ "phrase": "エットちゃん",
+ "aliases": [
+  "えっとちゃん"
+ ],
+ "threshold": 0.85,
+ "window_s": 1.5,
+ "hop_s": 0.2,
+ "min_audio_s": 0.5,
+ "debounce_ms": 2500,
+ "featurizer": "wakehubert-tiny-343b26e",
+ "feature_dim": 128,
+ "head": "head.onnx",
+ "version": "b",
+ "wake_word": "ettochan",
+ "head_sha256": "4c93b2fed2c55c60d4b8847d4fa871790614346de2a4eaef7309e9b5bc6dca04",
+ "trained_with": "br2-jarvis, head shape of wakeforge (TigreGotico, Apache-2.0)",
+ "asr_strip": "(?:[ねネ][ぇえエー]*[、。 ]?)?[えエネねベペレ][っッいイ]?(?:[とトどド][、。, ]?(?:父?ちゃうん|父?ちゃん|チャン|じゃん|さん|ちゃ)|(?<=[っッ])ちゃん)"
+}

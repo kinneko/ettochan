@@ -1,0 +1,23 @@
+# Listens from the start for the wake word set in /etc/default/jarvis-talk.
+# Not wanted: systemctl disable --now jarvis-talk
+[Unit]
+Description=Spoken dialogue with the built-in microphone and speaker
+After=jarvis-haas.service tinyswallow-api.service chibi-tts.service jarvis-speaker.service jarvis-ready.service
+Wants=jarvis-haas.service tinyswallow-api.service chibi-tts.service
+# as for the services it needs: not without the NPU driver and the models
+ConditionPathExists=/sys/module/ax_npu
+ConditionPathExists=/opt/jarvis/models/haas-ja-v1.5-ax630c/haas-enc3.axmodel
+ConditionPathExists=/opt/jarvis/models/tinyswallow-1.5b-ax630c/tokenizer/tokenizer.json
+
+[Service]
+Environment=JARVIS_TALK_ARGS=--quiet
+EnvironmentFile=-/etc/default/jarvis-talk
+# first let jarvis-ready finish its announcements (and set the LED)
+ExecStartPre=/bin/sh -c 'for i in $(seq 250); do systemctl -q is-active jarvis-ready || exit 0; sleep 1; done'
+TimeoutStartSec=300
+ExecStart=/usr/bin/jarvis-talk $JARVIS_TALK_ARGS
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

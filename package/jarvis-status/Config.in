@@ -1,0 +1,27 @@
+config BR2_PACKAGE_JARVIS_STATUS
+	bool "jarvis-status (status LED and boot chime)"
+	depends on BR2_INIT_SYSTEMD
+	depends on BR2_USE_MMU # alsa-utils
+	depends on BR2_TOOLCHAIN_HAS_THREADS # alsa-lib
+	select BR2_PACKAGE_ALSA_UTILS
+	select BR2_PACKAGE_ALSA_UTILS_APLAY
+	select BR2_PACKAGE_ALSA_UTILS_AMIXER
+	help
+	  Module LLM RGB LED (LP5562): blue while booting; when the
+	  Jarvis services are up, green (all up), amber (model files
+	  missing: run tools/push-models.sh) or red (a service failed).
+	  Off at shutdown. A short chime (own synthesis,
+	  make-chime.py) plays when the state is known.
+
+	  Spoken status (jarvis-say, jarvis-link; Japanese, via the local
+	  chibi-tts API and cached in /var/cache/jarvis-say): start-up,
+	  LLM state, and the THINKLET link (connected / lost / cannot
+	  connect), each only when it changes. Off with JARVIS_SAY=no in
+	  /etc/default/jarvis-voice.
+
+	  Also installs /etc/asound.conf: ALSA "default" = speaker
+	  (hw:Audio,1, dmix) for playback and microphone (hw:Audio,0,
+	  dsnoop, mono = L+R) for capture.
+
+comment "jarvis-status needs systemd"
+	depends on !BR2_INIT_SYSTEMD

@@ -1,0 +1,71 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT (br2-jarvis)
+# Check the files the Jarvis backend needs but the image may not contain:
+#   - the models (/opt/jarvis/models, list: /usr/share/jarvis/models.sha256)
+#   - the AXERA NPU kernel modules (/usr/lib/axera/ko, list: /usr/share/jarvis/axera-ko.sha256;
+#     only missing when the image was built with BR2_PACKAGE_AXERA_NPU_RUNTIME_KMODS=n)
+#
+#   jarvis-models status          present / missing per set (sizes only, fast)
+#   jarvis-models verify [set]    sha256 of every file (slow for the models: about 2.8 GB)
+#   jarvis-models restart         (re)load the NPU modules if needed, restart the services
+# Copy the models with br2-jarvis/tools/push-models.sh and the modules with
+# br2-jarvis/tools/push-axera-ko.sh.
+MODELS_DIR=${JARVIS_MODELS_DIR:-/opt/jarvis/models}
+MANIFEST=${JARVIS_MODELS_MANIFEST:-/usr/share/jarvis/models.sha256}
+KO_DIR=${JARVIS_KO_DIR:-/usr/lib/axera/ko}
+KO_MANIFEST=${JARVIS_KO_MANIFEST:-/usr/share/jarvis/axera-ko.sha256}
+KO_SET=axera-ko
+
+models() { awk '{split($3, a, "/"); print a[1]}' "$MANIFEST" | uniq; }
+
+# check_set <name> <dir> : manifest lines "<sha256> <size> <path>" on stdin
+check_set() {
+  miss=0; bad=0
+  while read -r sum size path; do
+    [ -n "$path" ] || continue
+    f="$2/$path"
+    if [ ! -f "$f" ]; then miss=$((miss+1))
+    elif [ $(($(wc -c < "$f"))) != "$size" ]; then bad=$((bad+1)); fi
+  done
+  if [ $miss = 0 ] && [ $bad = 0 ]; then echo "$1: present"; return 0; fi
+  echo "$1: NOT READY (missing $miss, wrong size $bad)"; return 1
+}
+
+status() {
+  rc=0
+  if [ -r "$KO_MANIFEST" ]; then
+    check_set "$KO_SET" "$KO_DIR" < "$KO_MANIFEST" || rc=1
+  fi
+  for m in $(models); do
+    awk -v m="$m" 'index($3, m "/") == 1' "$MANIFEST" | check_set "$m" "$MODELS_DIR" || rc=1
+  done
+  return $rc
+}
+
+verify() {
+  rc=0
+  list=$(mktemp)
+  if [ -z "$1" ] || [ "$1" = "$KO_SET" ]; then
+    awk '{print $1 "  " $3}' "$KO_MANIFEST" > "$list"
+    (cd "$KO_DIR" && sha256sum -c "$list") || rc=1
+  fi
+  if [ "$1" != "$KO_SET" ]; then
+    awk -v m="$1" 'm == "" || index($3, m "/") == 1 {print $1 "  " $3}' "$MANIFEST" > "$list"
+    (cd "$MODELS_DIR" && sha256sum -c "$list") || rc=1
+  fi
+  rm -f "$list"
+  return $rc
+}
+
+restart() {
+  # modules installed after boot: run the loader again (nothing uses the NPU yet)
+  [ -d /sys/module/ax_npu ] || systemctl restart axera-npu.service
+  systemctl restart axllm-p128.service tinyswallow-api.service jarvis-haas.service
+}
+
+case "$1" in
+  status|"") status ;;
+  verify) verify "$2" ;;
+  restart) restart ;;
+  *) echo "usage: $0 status | verify [$KO_SET | model] | restart" >&2; exit 2 ;;
+esac

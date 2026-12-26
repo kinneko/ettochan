@@ -1,0 +1,16 @@
+jarvis-wake: wake word detection for jarvis-talk
+
+jarvis_wake.c                            MIT (br2-jarvis)
+wake/featurizers/wakehubert-tiny-*.onnx  TigreGotico wakehubert-tiny, revision 343b26e, Apache-2.0, unchanged
+                                         https://huggingface.co/TigreGotico/wakehubert-tiny
+wake/ettochan/head.onnx                  trained for br2-jarvis (head shape of wakeforge), Apache-2.0
+
+The text of the Apache License 2.0 is in LICENSE-APACHE-2.0.
+
+The training audio of ettochan (none of it is in this repository):
+- speech synthesised with Supertonic (OpenRAIL-M), Kokoro-82M (Apache-2.0) and chibi-tts (Apache-2.0)
+- FLEURS, Japanese, by Google (CC BY 4.0): https://huggingface.co/datasets/google/fleurs
+- public_domain_sounds_3secs (public domain): https://huggingface.co/datasets/TigreGotico/public_domain_sounds_3secs
+
+The use-based restrictions of Supertonic's OpenRAIL-M licence (its Attachment A) apply to whoever uses Supertonic. The
+detector contains no part of Supertonic and does not synthesise speech.

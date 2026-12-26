@@ -1,0 +1,13 @@
+jarvis-haas
+Copyright 2026 kinneko
+Licensed under the Apache License, Version 2.0.
+
+- text.h and the token decoding follow Haas-ASR (https://github.com/third-intelligence/Haas-ASR, Apache-2.0),
+  ondevice/gguf/src.
+- httplib.h is cpp-httplib 0.15.3, Copyright (c) 2024 Yuji Hirose, MIT License
+  (https://github.com/yhirose/cpp-httplib/blob/v0.15.3/LICENSE).
+- The model is Haas-ja-v1.5 by Third Intelligence (https://huggingface.co/third-intelligence/Haas-ja-v1.5, Apache-2.0),
+  changed: its encoder converted with Pulsar2 to three axmodels (8 layers each, 10 s, 16-bit) for the AX630C NPU, its
+  decoder and tables to plain binary files. It is not in the image: tools/push-models.sh --haas.
+
+Not affiliated with or endorsed by Third Intelligence.

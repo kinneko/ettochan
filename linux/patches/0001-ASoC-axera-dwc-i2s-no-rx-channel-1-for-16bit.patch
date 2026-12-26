@@ -1,0 +1,34 @@
+SPDX-License-Identifier: GPL-2.0 (as the file it changes)
+From: br2-jarvis
+Subject: [PATCH] ASoC: axera dwc-i2s: do not enable RX channel 1 for 16-bit capture
+
+The AXERA version of the DesignWare I2S driver enables a second receive
+channel (RCR(1)/RFCR(1)/RER(1)) whenever the data width is 16 bits. That
+channel feeds the speaker loopback to AXERA's echo canceller (AX audio
+SDK / StackFlow llm-audio). With plain ALSA it makes every other captured
+sample zero (S16_LE capture comes out at half speed).
+
+br2-jarvis uses neither the AX audio SDK nor StackFlow, so drop the block;
+the driver then behaves like upstream sound/soc/dwc/dwc-i2s.c.
+
+See https://github.com/m5stack/LLM_buildroot-external-m5stack/issues/3
+and https://zenn.dev/ciniml/articles/module_llm_audio_system
+
+Signed-off-by: kinneko <kinneko@gmail.com>
+---
+--- a/sound/soc/axera/dwc-i2s.c
++++ b/sound/soc/axera/dwc-i2s.c
+@@ -255,13 +255,6 @@
+ 			i2s_write_reg(dev->i2s_base, RFCR(ch_reg),
+ 				      dev->fifo_th - 1);
+ 			i2s_write_reg(dev->i2s_base, RER(ch_reg), 1);
+-			if (16 == config->data_width) {
+-				i2s_write_reg(dev->i2s_base, RCR(1),
+-				dev->xfer_resolution);
+-				i2s_write_reg(dev->i2s_base, RFCR(1),
+-				dev->fifo_th - 1);
+-				i2s_write_reg(dev->i2s_base, RER(1), 1);
+-			}
+ 		}
+ 	}
+ }

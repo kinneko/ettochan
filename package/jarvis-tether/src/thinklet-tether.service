@@ -1,0 +1,13 @@
+[Unit]
+Description=Enable RNDIS tethering on USB-connected THINKLET
+After=systemd-udevd.service systemd-networkd.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/thinklet-tether.sh
+TimeoutStartSec=6min
+# adb server (port 5038) を残して次回以降の接続を速くする
+KillMode=process
+
+[Install]
+WantedBy=multi-user.target

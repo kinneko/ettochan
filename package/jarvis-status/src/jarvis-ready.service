@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: MIT (br2-jarvis)
+[Unit]
+Description=Jarvis ready signal (LED colour and boot chime)
+After=jarvis-led-boot.service jarvis-speaker.service axllm-p128.service tinyswallow-api.service chibi-tts.service jarvis-haas.service
+
+[Service]
+Type=simple
+ExecStart=/usr/sbin/jarvis-ready
+
+[Install]
+WantedBy=multi-user.target

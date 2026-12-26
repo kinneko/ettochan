@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: MIT (br2-jarvis)
+[Unit]
+Description=Jarvis status LED (blue while booting, off at shutdown)
+DefaultDependencies=no
+Wants=systemd-modules-load.service
+After=systemd-modules-load.service
+Before=sysinit.target shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/jarvis-led booting
+ExecStop=/usr/sbin/jarvis-led off
+
+[Install]
+WantedBy=sysinit.target

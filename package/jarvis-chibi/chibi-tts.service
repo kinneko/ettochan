@@ -1,0 +1,13 @@
+[Unit]
+Description=OpenAI-compatible text-to-speech (chibi-tts, CPU) on port 8001
+After=network.target
+ConditionPathExists=/opt/jarvis/chibi/chibi-tts-int8.gguf
+
+[Service]
+# Default voice and style: --voice mio|yamato --speed 0.9 --semitones -2; --reader lexibit|yomi
+ExecStart=/usr/bin/jarvis-chibi tts --models /opt/jarvis/chibi --port 8001
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

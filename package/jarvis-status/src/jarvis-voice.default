@@ -1,0 +1,17 @@
+# /etc/default/jarvis-voice (br2-jarvis): spoken status announcements of the Module LLM
+# (start-up, LLM state, THINKLET link), made by jarvis-say.
+JARVIS_SAY=yes
+# Voice of the local chibi-tts: mio or yamato
+JARVIS_SAY_VOICE=mio
+# Speaker volume set at boot by jarvis-speaker.service (driver defaults 49 / 15 clip and rattle).
+# Analog 0-49 (-18 dB + 0.37 dB per step), digital 0-120 (+0.5 dB per step). Chosen by ear 2026-12-11.
+JARVIS_SPEAKER_ANA_GAIN=12
+JARVIS_SPEAKER_DIG_GAIN=0
+# TTS server (OpenAI-compatible /v1/audio/speech, response_format wav). Default: local chibi-tts.
+#JARVIS_TTS_URL=http://127.0.0.1:8001
+#JARVIS_TTS_MODEL=chibi-tts-mio
+#JARVIS_TTS_KEY=
+# Files of the local engine whose size/time changes mean "new voice": the cached sentences
+# (/var/cache/jarvis-say) are then synthesised again. After changing a remote TTS engine
+# without changing the settings above, run: jarvis-say --refresh
+#JARVIS_TTS_FILES="/usr/bin/jarvis-chibi /opt/jarvis/chibi /usr/lib/systemd/system/chibi-tts.service"

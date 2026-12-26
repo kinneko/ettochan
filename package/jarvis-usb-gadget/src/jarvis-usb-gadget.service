@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: MIT (br2-jarvis)
+[Unit]
+Description=USB gadget (network + serial console) on the USB-C port
+Requires=sys-kernel-config.mount
+After=sys-kernel-config.mount
+Before=network-pre.target
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/jarvis-usb-gadget start
+ExecStop=/usr/sbin/jarvis-usb-gadget stop
+
+[Install]
+WantedBy=usb-gadget.target multi-user.target

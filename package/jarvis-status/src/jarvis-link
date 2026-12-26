@@ -1,0 +1,39 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT (br2-jarvis)
+# Record the state of the link to the THINKLET and announce it when it changes.
+#   jarvis-link up        tethering works                 -> "シンクレットとの通信を開始しました。"
+#   jarvis-link down      it worked and is gone now       -> "シンクレットとの接続が切れました。"
+#   jarvis-link fail      it could not be brought up / no THINKLET found
+#                                                         -> "シンクレットと接続できません。" (once)
+# Called by thinklet-tether.sh and thinklet-tether-watch.sh. The state lives in
+# /run/jarvis/thinklet-link (none / up / down / fail).
+S=/run/jarvis/thinklet-link
+mkdir -p /run/jarvis
+old=$(cat "$S" 2>/dev/null || echo none)
+new=$1
+
+# connected to a PC (USB device mode, gadget configured): no THINKLET expected, stay quiet
+pc_attached() { grep -qx configured /sys/class/udc/*/state 2>/dev/null; }
+
+msg=
+case "$new" in
+up)
+	[ "$old" = up ] || msg="シンクレットとの通信を開始しました。" ;;
+down)
+	case "$old" in
+	up) msg="シンクレットとの接続が切れました。" ;;
+	*) new=$old ;;               # never was up: nothing changed
+	esac ;;
+fail)
+	case "$old" in
+	fail) ;;
+	up) msg="シンクレットとの接続が切れました。" ;;
+	*) pc_attached || msg="シンクレットと接続できません。" ;;
+	esac ;;
+*) echo "usage: $0 up|down|fail" >&2; exit 2 ;;
+esac
+# record first, so that a second caller does not announce the same change again
+echo "$new" > "$S"
+# synchronous: the callers are oneshot services, whose leftover processes systemd kills
+[ -n "$msg" ] && /usr/bin/jarvis-say -w 30 "$msg"
+exit 0

@@ -1,0 +1,9 @@
+config BR2_PACKAGE_JARVIS_WAKE
+	bool "jarvis-wake"
+	depends on BR2_PACKAGE_JARVIS_ONNXRUNTIME
+	help
+	  Wake word detection for jarvis-talk (--wake) on the CPU:
+	  a small scoring library (on ONNX Runtime) and the wake word
+	  エットちゃん. A wake word is a folder with manifest.json and
+	  head.onnx; more can be added on the device in
+	  /opt/jarvis/wake.

@@ -1,0 +1,18 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT (br2-jarvis)
+# RGB LED of the Module LLM (LP5562, /sys/class/leds/{R,G,B}).
+#   jarvis-led booting | ready | nomodel | error | off | <r> <g> <b>
+L=/sys/class/leds
+set_rgb() {
+	for i in 1 2 3 4 5 6 7 8 9 10; do [ -e $L/R/brightness ] && break; sleep 0.2; done
+	[ -e $L/R/brightness ] || { echo "jarvis-led: no LED" >&2; exit 0; }
+	echo "$1" > $L/R/brightness; echo "$2" > $L/G/brightness; echo "$3" > $L/B/brightness
+}
+case "$1" in
+booting) set_rgb 0 0 60 ;;      # blue
+ready)   set_rgb 0 60 0 ;;      # green
+nomodel) set_rgb 70 35 0 ;;     # amber: models not installed (push-models.sh)
+error)   set_rgb 80 0 0 ;;      # red: a Jarvis service failed
+off)     set_rgb 0 0 0 ;;
+*) [ $# -eq 3 ] && set_rgb "$1" "$2" "$3" || { echo "usage: $0 booting|ready|nomodel|error|off|R G B" >&2; exit 2; } ;;
+esac

@@ -1,0 +1,6 @@
+# AXERA-TECH/ax620e_bsp_sdk v2.0.0_P7 (same archive as jarvis-axllm uses)
+sha256  adfe5fda41b1aac131a2b2618a823b9c5041c486dfa725ce7fc0e9c1331cca65  ax620e_bsp_sdk-2.0.0_P7.tar.gz
+sha256  34c21f24940888f14b7cbd75ae0e00bdea4705bb327f374c917b291c7e362c62  LICENSE
+# M5Stack LLM_buildroot-external-m5stack release v0.0.0 (only with ..._KMODS=y).
+# Locally computed (2026-12-10). GitHub stores no digest for these assets.
+sha256  8f97a53a899f29a441125fbe3718ac190eff5390940ef93feb76ad3760cf6f5c  soc.tar.gz

@@ -1,0 +1,10 @@
+config BR2_PACKAGE_JARVIS_TALK
+	bool "jarvis-talk"
+	depends on BR2_PACKAGE_JARVIS_HAAS
+	depends on BR2_PACKAGE_JARVIS_LLM_API
+	depends on BR2_PACKAGE_JARVIS_CHIBI
+	depends on BR2_PACKAGE_JARVIS_WAKE
+	help
+	  Spoken dialogue on the Module LLM alone: the built-in
+	  microphone, jarvis-haas, TinySwallow, chibi-tts and the
+	  speaker. Starts at boot and waits for the wake word.

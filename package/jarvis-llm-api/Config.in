@@ -1,0 +1,18 @@
+config BR2_PACKAGE_JARVIS_LLM_API
+	bool "jarvis-llm-api (tinyswallow-api)"
+	depends on BR2_PACKAGE_PYTHON3
+	depends on BR2_PACKAGE_JARVIS_AXLLM
+	select BR2_PACKAGE_PYTHON_REGEX
+	help
+	  OpenAI-compatible chat API (POST /v1/chat/completions,
+	  GET /v1/models) on port 8000, in front of axllm-p128.
+	  Fits the prompt into the 128-token prefill window.
+
+	  Tokenization uses qwen_tokenizer.py (byte-level BPE that reads
+	  tokenizer.json; only needs the regex module) instead of
+	  transformers.
+
+	  Installs /opt/jarvis/llm-api and tinyswallow-api.service.
+
+comment "jarvis-llm-api needs python3 and jarvis-axllm"
+	depends on !BR2_PACKAGE_PYTHON3 || !BR2_PACKAGE_JARVIS_AXLLM

@@ -1,0 +1,6 @@
+[Unit]
+Description=Check THINKLET USB tethering and re-enable it if down
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/thinklet-tether-watch.sh

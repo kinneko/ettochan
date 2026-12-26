@@ -1,0 +1,9 @@
+config BR2_PACKAGE_JARVIS_CHIBI_MODELS
+	bool "jarvis-chibi-models"
+	help
+	  The int8 models chibi-tts and chibi-yomi (with words.tsv) by
+	  simulacra-inc (Apache-2.0, 16 MB), and the
+	  dictionary and standard model of LexiBit-Yomi by sizumita
+	  (CC BY-SA 4.0, 2.7 MB), installed in /opt/jarvis/chibi. From
+	  Hugging Face, at the revisions that chibi-runtime 0.6.0 and
+	  chibi-runtime-lexibit 0.1.1 pin.

@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: MIT (br2-jarvis)
+# THINKLET (Qualcomm SDM450) 接続時にテザリングを有効化
+#   05c6:90b8 = 既定 (adb) 構成 → スクリプトが rndis に切替
+#   05c6:9024 = rndis,adb 構成 (adbd 再起動などで再列挙されるとテザリングが外れるため再有効化)
+ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="05c6", ATTR{idProduct}=="90b8|9024", RUN+="/usr/bin/systemctl --no-block start thinklet-tether.service"

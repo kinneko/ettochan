@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: MIT (br2-jarvis)
+# USB gadget network to a PC: Module LLM = 192.168.77.1, PC gets 192.168.77.10-29 by DHCP.
+# No route and no DNS are handed out, so the PC keeps its own internet connection.
+# mDNS: the PC can also use jarvis-llm.local
+[Match]
+Name=usb0
+
+[Network]
+Address=192.168.77.1/24
+DHCPServer=yes
+MulticastDNS=yes
+LinkLocalAddressing=ipv6
+ConfigureWithoutCarrier=yes
+
+[DHCPServer]
+PoolOffset=10
+PoolSize=20
+EmitRouter=no
+EmitDNS=no
+EmitNTP=no
+EmitTimezone=no
+
+[Link]
+RequiredForOnline=no

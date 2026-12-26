@@ -1,0 +1,17 @@
+[Unit]
+Description=axllm-p128 NPU LLM backend (TinySwallow 1.5B) on 127.0.0.1:8090
+Requires=axera-npu.service
+After=axera-npu.service
+# AXERA modules loaded (an image may be built without them: tools/push-axera-ko.sh)
+ConditionPathExists=/sys/module/ax_npu
+ConditionPathExists=/opt/jarvis/models/tinyswallow-1.5b-ax630c/qwen2_post.axmodel
+
+[Service]
+ExecStart=/usr/bin/axllm-p128 --model_dir /opt/jarvis/models/tinyswallow-1.5b-ax630c --port 8090
+Restart=on-failure
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

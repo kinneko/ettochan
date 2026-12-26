@@ -1,0 +1,10 @@
+config BR2_PACKAGE_JARVIS_ONNXRUNTIME
+	bool "jarvis-onnxruntime"
+	depends on BR2_aarch64
+	depends on BR2_TOOLCHAIN_USES_GLIBC
+	depends on BR2_INSTALL_LIBSTDCPP
+	help
+	  The official prebuilt ONNX Runtime library for Linux aarch64
+	  (CPU). Needs glibc 2.27 or later.
+
+	  https://onnxruntime.ai

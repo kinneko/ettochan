@@ -1,0 +1,6 @@
+# Wired LAN (built-in or USB Ethernet): DHCP
+[Match]
+Name=eth* en*
+
+[Network]
+DHCP=yes

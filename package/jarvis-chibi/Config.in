@@ -1,0 +1,23 @@
+config BR2_PACKAGE_JARVIS_CHIBI
+	bool "jarvis-chibi (chibi-tts server)"
+	depends on BR2_aarch64
+	depends on BR2_TOOLCHAIN_USES_GLIBC
+	select BR2_PACKAGE_JARVIS_CHIBI_MODELS
+	help
+	  Japanese speech synthesis with simulacra-inc's chibi-tts on the
+	  CPU (no NPU, no Python), as an OpenAI-compatible server:
+	    chibi-tts.service  port 8001  POST /v1/audio/speech
+	  The program can also serve chibi-asr (jarvis-chibi asr), but its
+	  model is not installed: speech is recognised by jarvis-haas.
+
+	  chibi-tts reads its text with LexiBit-Yomi, or with
+	  chibi-yomi given --reader yomi.
+
+	  Built from chibi-runtime and LexiBit-Yomi (Apache-2.0, with
+	  NEON kernels added) and the server in this package. The Rust
+	  toolchain is host-jarvis-rust, since Buildroot's is too old.
+
+	  https://github.com/simulacra-inc/chibi-runtime
+
+comment "jarvis-chibi needs aarch64 and a glibc toolchain"
+	depends on !BR2_aarch64 || !BR2_TOOLCHAIN_USES_GLIBC

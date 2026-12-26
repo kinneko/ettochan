@@ -1,0 +1,20 @@
+config BR2_PACKAGE_JARVIS_TETHER
+	bool "jarvis-tether (THINKLET USB tethering)"
+	depends on BR2_INIT_SYSTEMD
+	depends on BR2_PACKAGE_ANDROID_TOOLS_ADB
+	select BR2_PACKAGE_SYSTEMD_NETWORKD
+	help
+	  When a THINKLET (Android 8.1, Qualcomm 05c6:90b8/9024) is
+	  plugged into USB, switch it to RNDIS with adb and turn on USB
+	  tethering. The Module LLM side gets rndis0 = 192.168.42.200/24
+	  (no gateway). A timer checks the link every 30 s and
+	  re-enables tethering when it is down.
+
+	  Needs the kernel modules usbnet, cdc_ether and rndis_host.
+
+	  The THINKLET only accepts adb keys it already trusts, and a
+	  fresh image makes a new key: install the key of a trusted PC
+	  with tools/push-adbkey.sh (the key is never in the image).
+
+comment "jarvis-tether needs systemd and adb (android-tools)"
+	depends on !BR2_INIT_SYSTEMD || !BR2_PACKAGE_ANDROID_TOOLS_ADB

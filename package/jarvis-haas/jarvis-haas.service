@@ -1,0 +1,16 @@
+[Unit]
+Description=OpenAI-compatible speech-to-text (Haas-ja-v1.5, NPU) on port 8002
+Requires=axera-npu.service
+After=axera-npu.service network.target
+# AXERA modules loaded (an image may be built without them: tools/push-axera-ko.sh)
+ConditionPathExists=/sys/module/ax_npu
+ConditionPathExists=/opt/jarvis/models/haas-ja-v1.5-ax630c/haas-enc3.axmodel
+
+[Service]
+ExecStart=/usr/bin/jarvis-haas serve --models /opt/jarvis/models/haas-ja-v1.5-ax630c --port 8002
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

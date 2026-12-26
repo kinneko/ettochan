@@ -1,0 +1,8 @@
+/work/
+/output/
+/dl/
+__pycache__/
+*.axp
+*.axmodel
+*.ko
+adbkey*

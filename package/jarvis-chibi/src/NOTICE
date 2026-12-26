@@ -1,0 +1,18 @@
+jarvis-chibi
+Copyright 2026 kinneko
+Licensed under the Apache License, Version 2.0.
+
+- src/engine.rs, src/frontend.rs and src/asr.rs come from chibindroid (https://github.com/kinneko/chibindroid,
+  Apache-2.0); engine.rs and frontend.rs are ports to Rust of parts of js/frontend.js and js/tts.mjs of chibi-runtime.
+- src/lexibit.rs is a port to Rust of bridge.mjs of chibi-runtime-lexibit (https://github.com/sizumita/lexibit-yomi,
+  Apache-2.0).
+- Built with chibi-runtime (https://github.com/simulacra-inc/chibi-runtime, Apache-2.0), changed to have a NEON kernel
+  and multi-threaded rows in crates/core, and with LexiBit-Yomi's runtime (Apache-2.0), changed to use NEON.
+- The models chibi-tts, chibi-yomi (with words.tsv) and chibi-asr are by simulacra-inc (Apache-2.0),
+  https://huggingface.co/simulacra-inc.
+- The dictionary and model of LexiBit-Yomi (https://huggingface.co/sizumita/lexibit-yomi) are by sizumita, under
+  CC BY-SA 4.0; what they were made from is in /opt/jarvis/chibi/lexibit-yomi-NOTICE.txt.
+- src/text.rs is a port to Rust of code written for a modified version of Jarvis for Android
+  (https://github.com/judejulius/jarvis, MIT License, Copyright (c) 2026 Mohammad Joud Julius).
+
+Not affiliated with or endorsed by simulacra-inc or sizumita.

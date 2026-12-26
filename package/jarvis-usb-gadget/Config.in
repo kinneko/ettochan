@@ -1,0 +1,26 @@
+config BR2_PACKAGE_JARVIS_USB_GADGET
+	bool "jarvis-usb-gadget (USB network + serial to a PC)"
+	depends on BR2_INIT_SYSTEMD
+	select BR2_PACKAGE_SYSTEMD_NETWORKD
+	select BR2_PACKAGE_UTIL_LINUX
+	select BR2_PACKAGE_UTIL_LINUX_AGETTY
+	help
+	  The Module LLM has no Ethernet of its own. With this package
+	  its USB-C port, while in device mode, shows up on a PC as
+	  a USB network interface (CDC NCM by default; ECM or RNDIS
+	  selectable in /etc/default/jarvis-usb-gadget) and a CDC ACM
+	  serial console.
+
+	  Module LLM = 192.168.77.1; the PC gets an address from
+	  192.168.77.10-29 by DHCP (no route, no DNS), and can also use
+	  jarvis-llm.local (mDNS).
+
+	  Host mode (THINKLET tethering) still works: the SGM7220 Type-C
+	  driver switches the port, and udev binds the gadget again
+	  when the port returns to device mode.
+
+	  The kernel needs CONFIG_USB_CONFIGFS_NCM (and _ECM / _RNDIS
+	  for the other choices) and CONFIG_USB_CONFIGFS_ACM.
+
+comment "jarvis-usb-gadget needs systemd"
+	depends on !BR2_INIT_SYSTEMD

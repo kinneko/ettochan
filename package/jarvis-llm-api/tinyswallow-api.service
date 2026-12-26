@@ -1,0 +1,14 @@
+[Unit]
+Description=OpenAI-compatible chat API for TinySwallow (port 8000)
+Requires=axllm-p128.service
+After=axllm-p128.service network.target
+ConditionPathExists=/sys/module/ax_npu
+ConditionPathExists=/opt/jarvis/models/tinyswallow-1.5b-ax630c/tokenizer/tokenizer.json
+
+[Service]
+ExecStart=/usr/bin/python3 -I /opt/jarvis/llm-api/openai_server.py --port 8000 --backend http://127.0.0.1:8090 --tokenizer /opt/jarvis/models/tinyswallow-1.5b-ax630c/tokenizer
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

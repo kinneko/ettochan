@@ -1,0 +1,14 @@
+[Unit]
+Description=Load AXERA NPU kernel modules
+DefaultDependencies=no
+After=systemd-modules-load.service local-fs.target
+Before=sysinit.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/axera-npu-init start
+ExecStop=/usr/sbin/axera-npu-init stop
+
+[Install]
+WantedBy=sysinit.target

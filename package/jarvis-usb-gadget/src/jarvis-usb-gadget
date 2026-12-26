@@ -1,0 +1,120 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT (br2-jarvis)
+# USB device-side gadget for the Module LLM USB-C port (configfs / libcomposite).
+#
+# When the port is in device mode (nothing attached, or a PC attached), the PC sees
+#   - a network interface (NCM by default; ECM or RNDIS selectable), Module LLM = 192.168.77.1
+#     with a small DHCP server (systemd-networkd, 61-usb0-gadget.network)
+#   - a serial console (CDC ACM, /dev/ttyGS0 with a login prompt)
+# When a THINKLET is attached the SGM7220 Type-C driver switches the port to host mode and
+# the gadget is simply unbound; it is bound again by udev when the UDC comes back.
+#
+#   jarvis-usb-gadget start | stop | bind | status
+# Settings: /etc/default/jarvis-usb-gadget (USB_NET=ncm|ecm|rndis|none, USB_SERIAL=yes|no)
+
+USB_NET=ncm
+USB_SERIAL=yes
+[ -r /etc/default/jarvis-usb-gadget ] && . /etc/default/jarvis-usb-gadget
+
+CFS=/sys/kernel/config
+G=$CFS/usb_gadget/jarvis
+log() { echo "jarvis-usb-gadget: $*"; }
+
+udc_name() { ls /sys/class/udc 2>/dev/null | head -n 1; }
+
+# stable per-board id: eMMC CID, else machine-id
+board_hash() {
+	{ cat /sys/block/mmcblk0/device/cid 2>/dev/null || cat /etc/machine-id 2>/dev/null || echo jarvis; } \
+		| md5sum | cut -c1-32
+}
+
+mac_from() {   # $1 = first octet (locally administered), $2 = 32 hex chars
+	echo "$1:$(echo "$2" | cut -c1-10 | sed 's/../&:/g; s/:$//')"
+}
+
+bind() {
+	[ -d "$G" ] || return 0
+	u=$(udc_name)
+	[ -n "$u" ] || return 0          # host mode: no UDC
+	[ -n "$(cat "$G/UDC" 2>/dev/null)" ] && return 0
+	echo "$u" > "$G/UDC" 2>/dev/null && log "bound to $u"
+	return 0
+}
+
+start() {
+	[ -d "$G" ] && { bind; return 0; }
+	mountpoint -q "$CFS" || mount -t configfs none "$CFS" || exit 1
+	h=$(board_hash)
+	mkdir -p "$G" || exit 1
+	cd "$G" || exit 1
+	echo 0x1d6b > idVendor          # Linux Foundation
+	echo 0x0104 > idProduct         # Multifunction Composite Gadget
+	echo 0x0100 > bcdDevice
+	echo 0x0200 > bcdUSB
+	echo 0xEF > bDeviceClass        # Misc / IAD: lets Windows bind each function
+	echo 0x02 > bDeviceSubClass
+	echo 0x01 > bDeviceProtocol
+	mkdir -p strings/0x409
+	echo "br2-jarvis" > strings/0x409/manufacturer
+	echo "Jarvis Module LLM" > strings/0x409/product
+	echo "$(echo "$h" | cut -c1-16)" > strings/0x409/serialnumber
+	mkdir -p configs/c.1/strings/0x409
+	echo "Jarvis" > configs/c.1/strings/0x409/configuration
+	echo 250 > configs/c.1/MaxPower
+
+	case "$USB_NET" in
+	ncm|ecm|rndis)
+		f=functions/$USB_NET.usb0
+		mkdir -p "$f" || { log "$USB_NET not supported by the kernel"; f=; }
+		if [ -n "$f" ]; then
+			echo "$(mac_from 02 "$h")" > "$f/dev_addr"
+			echo "$(mac_from 06 "$h")" > "$f/host_addr"
+			if [ "$USB_NET" = rndis ]; then
+				# Microsoft OS descriptors so Windows loads its RNDIS driver without an .inf
+				echo 1 > os_desc/use
+				echo 0xcd > os_desc/b_vendor_code
+				echo MSFT100 > os_desc/qw_sign
+				echo RNDIS > "$f/os_desc/interface.rndis/compatible_id"
+				echo 5162001 > "$f/os_desc/interface.rndis/sub_compatible_id"
+				ln -s configs/c.1 os_desc/
+			fi
+			ln -s "$f" configs/c.1/
+		fi ;;
+	none) ;;
+	*) log "unknown USB_NET=$USB_NET" ;;
+	esac
+	if [ "$USB_SERIAL" = yes ]; then
+		mkdir -p functions/acm.GS0 && ln -s functions/acm.GS0 configs/c.1/
+	fi
+	log "created (net=$USB_NET serial=$USB_SERIAL)"
+	bind
+}
+
+stop() {
+	[ -d "$G" ] || return 0
+	cd "$G" || return 0
+	echo "" > UDC 2>/dev/null
+	rm -f os_desc/c.1
+	for l in configs/c.1/*.*; do [ -L "$l" ] && rm -f "$l"; done
+	rmdir configs/c.1/strings/0x409 configs/c.1 2>/dev/null
+	for f in functions/*; do [ -d "$f" ] && rmdir "$f"; done
+	rmdir strings/0x409
+	cd / && rmdir "$G"
+	log "removed"
+}
+
+case "$1" in
+start) start ;;
+stop) stop ;;
+bind) bind ;;
+status)
+	if [ -d "$G" ]; then
+		echo "gadget: $(ls "$G/configs/c.1" | grep '\.' | tr '\n' ' ')"
+		echo "UDC: $(cat "$G/UDC")"
+	else
+		echo "gadget: not created"
+	fi
+	echo "available UDC: $(udc_name)"
+	[ -r /sys/class/udc/$(udc_name)/state ] && echo "state: $(cat /sys/class/udc/$(udc_name)/state)" ;;
+*) echo "usage: $0 start|stop|bind|status" >&2; exit 2 ;;
+esac
